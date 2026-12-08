@@ -10,7 +10,7 @@ import { humanize } from "@/lib/utils";
 // Leaflet touches `window` on import, so the map is never rendered on the server.
 const LiveMap = dynamic(() => import("@/components/dashboard/live-map"), {
   ssr: false,
-  loading: () => <div className="h-[34rem] animate-pulse rounded-xl bg-white/[0.03]" />,
+  loading: () => <div className="h-[34rem] animate-pulse rounded-xl bg-shade/[0.03]" />,
 });
 
 const DEFAULT_CENTER: [number, number] = [42.17, -72.6];
@@ -37,9 +37,9 @@ export function MapPanel({ ops }: { ops: Operations }) {
       icon={MapIcon}
       actions={
         <div className="hidden flex-wrap gap-4 text-xs text-ink-400 sm:flex">
-          <Legend color="#f87171">Breakdown (≈100 m)</Legend>
-          <Legend color="#ff8a4c">Assigned provider</Legend>
-          <Legend color="#7d89a6">Other providers</Legend>
+          <Legend color="#dc2626">Breakdown (≈100 m)</Legend>
+          <Legend color="#ea580c">Assigned provider</Legend>
+          <Legend color="#475569">Other providers</Legend>
         </div>
       }
     >
@@ -71,22 +71,22 @@ export function ProvidersPanel({ ops }: { ops: Operations }) {
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-white/6">
+          <tbody className="divide-y divide-shade/10">
             {providers.map((p) => {
               const load = p.max_jobs ? p.active_jobs / p.max_jobs : 0;
               return (
-                <tr key={p.code} className="transition hover:bg-white/[0.03]">
+                <tr key={p.code} className="transition hover:bg-shade/[0.03]">
                   <td className="px-5 py-2.5 font-mono text-xs text-ink-400">{p.code}</td>
                   <td className="px-5 py-2.5 text-ink-200">{p.name}</td>
                   <td className="px-5 py-2.5">
                     <span className="inline-flex items-center gap-1 tabular-nums text-ink-200">
-                      <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden />
+                      <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-700" aria-hidden />
                       {p.rating.toFixed(1)}
                     </span>
                   </td>
                   <td className="px-5 py-2.5">
                     <div className="flex items-center gap-2">
-                      <div className="h-1.5 w-16 rounded-full bg-white/8">
+                      <div className="h-1.5 w-16 rounded-full bg-shade/8">
                         <div
                           className="h-1.5 rounded-full bg-gradient-to-r from-brand-400 to-brand-600"
                           style={{ width: `${Math.round(load * 100)}%` }}
@@ -101,7 +101,7 @@ export function ProvidersPanel({ ops }: { ops: Operations }) {
                   <td className="px-5 py-2.5">
                     <div className="flex flex-wrap gap-1">
                       {p.services.map((s) => (
-                        <span key={s} className="rounded-md bg-white/5 px-1.5 py-0.5 text-[11px] capitalize text-ink-300">
+                        <span key={s} className="rounded-md bg-shade/5 px-1.5 py-0.5 text-[11px] capitalize text-ink-300">
                           {humanize(s)}
                         </span>
                       ))}

@@ -20,7 +20,7 @@ export function MessagesPanel({ ops }: { ops: Operations }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/6">
+            <tbody className="divide-y divide-shade/10">
               {notifications.map((n) => (
                 <tr key={n.id}>
                   <td className="px-5 py-3 text-xs text-ink-400">{formatDateTime(n.created_at)}</td>
@@ -42,7 +42,7 @@ export function MessagesPanel({ ops }: { ops: Operations }) {
 
       <Panel title={`Human handoffs (${handoffs.length})`} icon={Headset}>
         {handoffs.length ? (
-          <ul className="divide-y divide-white/6">
+          <ul className="divide-y divide-shade/10">
             {handoffs.map((h, index) => (
               <li key={`${h.call_sid}-${h.created_at}-${index}`} className="p-5">
                 <div className="flex flex-wrap justify-between gap-2 text-xs">

@@ -46,16 +46,16 @@ export function OverviewPanel({ ops, onOpenCall }: { ops: Operations; onOpenCall
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Panel title="Recent calls" icon={Users}>
           {calls.length ? (
-            <ul className="divide-y divide-white/6">
+            <ul className="divide-y divide-shade/10">
               {calls.slice(0, 8).map((call) => (
                 <li key={call.call_sid}>
                   <button
                     type="button"
                     onClick={() => onOpenCall(call.call_sid)}
-                    className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-sm transition hover:bg-white/[0.03]"
+                    className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-sm transition hover:bg-shade/[0.03]"
                   >
                     <span className="min-w-0">
-                      <span className="font-medium text-white">{call.caller}</span>
+                      <span className="font-medium text-ink-50">{call.caller}</span>
                       <span className="ml-2 text-xs text-ink-400">
                         {formatTime(call.started_at)} · {humanize(call.stage) || "—"}
                       </span>
@@ -80,13 +80,13 @@ export function OverviewPanel({ ops, onOpenCall }: { ops: Operations; onOpenCall
           }
         >
           {events.length ? (
-            <ul className="scroll-thin max-h-[26rem] divide-y divide-white/6 overflow-y-auto">
+            <ul className="scroll-thin max-h-[26rem] divide-y divide-shade/10 overflow-y-auto">
               {events.slice(0, 20).map((event, index) => (
                 <li key={`${event.ts}-${index}`} className="flex items-start gap-3 px-5 py-3 text-sm animate-fade-up">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />
                   <div className="min-w-0 flex-1">
                     <p className="text-ink-200">
-                      <span className="font-medium text-white">{EVENT_LABELS[event.type] ?? event.type}</span>
+                      <span className="font-medium text-ink-50">{EVENT_LABELS[event.type] ?? event.type}</span>
                       {typeof event.tool === "string" && <span className="ml-2 font-mono text-xs text-ink-400">{event.tool}</span>}
                       {typeof event.status === "string" && <span className="ml-2 text-xs text-ink-400">{humanize(event.status)}</span>}
                     </p>

@@ -79,12 +79,12 @@ export function WebCallPanel() {
       <div className="pointer-events-none absolute inset-x-0 -top-40 mx-auto h-80 w-[36rem] rounded-full bg-brand-500/15 blur-3xl" />
       <div className="relative grid lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         {/* Call controls */}
-        <div className="flex flex-col items-center gap-6 border-b border-white/6 p-8 lg:border-b-0 lg:border-r">
+        <div className="flex flex-col items-center gap-6 border-b border-shade/14 p-8 lg:border-b-0 lg:border-r">
           <div className="flex w-full items-center justify-between text-xs">
             <span
               className={cn(
                 "inline-flex items-center gap-2 rounded-full px-3 py-1 font-medium ring-1 ring-inset",
-                live ? "bg-signal-500/10 text-signal-400 ring-signal-500/25" : "bg-white/5 text-ink-300 ring-white/10",
+                live ? "bg-signal-500/10 text-signal-600 ring-signal-500/25" : "bg-shade/5 text-ink-300 ring-shade/14",
               )}
             >
               <span className="relative flex h-2 w-2">
@@ -102,7 +102,7 @@ export function WebCallPanel() {
 
           <div className="h-6 text-center text-sm">
             {call.running ? (
-              <span className="inline-flex items-center gap-2 text-brand-300">
+              <span className="inline-flex items-center gap-2 text-brand-600">
                 <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
                 <span className="shimmer-text font-medium">{TOOL_LABELS[call.running.tool] ?? call.running.tool}…</span>
               </span>
@@ -157,7 +157,7 @@ export function WebCallPanel() {
           </div>
 
           {(call.phase === "error" || configError || (config && !config.enabled)) && (
-            <p role="alert" className="flex max-w-sm items-start gap-2 text-left text-sm text-alert-400">
+            <p role="alert" className="flex max-w-sm items-start gap-2 text-left text-sm text-alert-600">
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               {call.phase === "error"
                 ? call.detail
@@ -175,15 +175,15 @@ export function WebCallPanel() {
 
         {/* Conversation */}
         <div className="flex min-h-[32rem] flex-col">
-          <ol className="grid grid-cols-7 gap-1 border-b border-white/6 px-5 py-4" aria-label="Booking progress">
+          <ol className="grid grid-cols-7 gap-1 border-b border-shade/14 px-5 py-4" aria-label="Booking progress">
             {call.steps.map((step, index) => (
               <li key={step.key} className="flex flex-col items-center gap-1.5 text-center">
                 <span
                   className={cn(
                     "grid h-7 w-7 place-items-center rounded-full text-[11px] font-semibold ring-1 transition-all duration-500",
                     step.done
-                      ? "bg-signal-500/15 text-signal-400 ring-signal-500/40 shadow-[0_0_18px_-4px_rgba(16,185,129,0.7)]"
-                      : "bg-white/5 text-ink-400 ring-white/10",
+                      ? "bg-signal-500/15 text-signal-600 ring-signal-500/40 shadow-[0_0_18px_-4px_rgba(16,185,129,0.7)]"
+                      : "bg-shade/5 text-ink-400 ring-shade/14",
                   )}
                 >
                   {step.done ? <CircleCheck className="h-4 w-4" aria-hidden /> : index + 1}
@@ -198,12 +198,12 @@ export function WebCallPanel() {
           <div ref={transcriptBox} className="scroll-thin flex-1 space-y-3 overflow-y-auto px-5 py-5" style={{ maxHeight: "26rem" }}>
             {call.transcript.length === 0 ? (
               <div className="flex h-full flex-col justify-center gap-4 py-6">
-                <p className="flex items-center gap-2 text-sm font-medium text-white">
-                  <Sparkles className="h-4 w-4 text-brand-400" aria-hidden /> Try saying
+                <p className="flex items-center gap-2 text-sm font-medium text-ink-50">
+                  <Sparkles className="h-4 w-4 text-brand-600" aria-hidden /> Try saying
                 </p>
                 <ul className="space-y-2">
                   {SUGGESTIONS.map((line) => (
-                    <li key={line} className="rounded-xl border border-white/6 bg-white/[0.03] px-4 py-2.5 text-sm text-ink-300">
+                    <li key={line} className="rounded-xl border border-shade/14 bg-shade/[0.03] px-4 py-2.5 text-sm text-ink-300">
                       “{line}”
                     </li>
                   ))}
@@ -225,15 +225,15 @@ export function WebCallPanel() {
                     className={cn(
                       "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
                       line.role === "caller" && "rounded-br-md bg-signal-500/12 text-ink-200 ring-1 ring-signal-500/20",
-                      line.role === "agent" && "rounded-bl-md bg-white/[0.05] text-ink-200 ring-1 ring-white/8",
-                      line.role === "system" && "bg-amber-400/10 text-xs text-amber-200 ring-1 ring-amber-400/20",
+                      line.role === "agent" && "rounded-bl-md bg-shade/[0.05] text-ink-200 ring-1 ring-shade/12",
+                      line.role === "system" && "bg-amber-400/10 text-xs text-amber-800 ring-1 ring-amber-400/20",
                     )}
                   >
                     {line.role !== "system" && (
                       <span
                         className={cn(
                           "mb-0.5 block text-[10px] font-semibold uppercase tracking-wider",
-                          line.role === "caller" ? "text-signal-400" : "text-brand-300",
+                          line.role === "caller" ? "text-signal-600" : "text-brand-600",
                         )}
                       >
                         {line.role === "caller" ? "You" : "RescueRoute AI"}
@@ -247,7 +247,7 @@ export function WebCallPanel() {
           </div>
 
           {call.activity.length > 0 && (
-            <div className="border-t border-white/6 px-5 py-3">
+            <div className="border-t border-shade/14 px-5 py-3">
               <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-ink-400">Agent actions</p>
               <ul className="flex flex-wrap gap-1.5">
                 {call.activity
@@ -259,8 +259,8 @@ export function WebCallPanel() {
                       className={cn(
                         "rounded-lg px-2 py-1 font-mono text-[11px] ring-1",
                         item.status === "ok"
-                          ? "bg-signal-500/10 text-signal-400 ring-signal-500/20"
-                          : "bg-amber-400/10 text-amber-300 ring-amber-400/20",
+                          ? "bg-signal-500/10 text-signal-600 ring-signal-500/20"
+                          : "bg-amber-400/10 text-amber-700 ring-amber-400/20",
                       )}
                     >
                       {item.tool}

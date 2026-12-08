@@ -49,7 +49,7 @@ export function SystemPanel() {
   if (state.kind === "loading") return <p className="text-sm text-ink-400">Checking backend…</p>;
   if (state.kind === "unreachable") {
     return (
-      <div role="alert" className="glass flex items-start gap-3 rounded-2xl p-5 text-sm text-alert-400">
+      <div role="alert" className="glass flex items-start gap-3 rounded-2xl p-5 text-sm text-alert-600">
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
         <div>
           <p className="font-medium">Backend unreachable at {API_BASE_URL}</p>
@@ -71,7 +71,7 @@ export function SystemPanel() {
           {live.service} v{live.version} · {live.environment}
           {live.demo_mode && " · demo mode (simulated providers)"}
         </p>
-        <ul className="divide-y divide-white/6 px-5 py-2 text-sm">
+        <ul className="divide-y divide-shade/10 px-5 py-2 text-sm">
           {Object.entries(ready.checks).map(([name, check]) => (
             <li key={name} className="flex items-center justify-between py-3">
               <span className="capitalize text-ink-200">{name}</span>
@@ -86,7 +86,7 @@ export function SystemPanel() {
         </ul>
       </Panel>
       <Panel title="Features" icon={Settings2}>
-        <ul className="divide-y divide-white/6 px-5 py-2 text-sm">
+        <ul className="divide-y divide-shade/10 px-5 py-2 text-sm">
           {Object.entries(ready.features).map(([name, feature]) => (
             <li key={name} className="flex items-center justify-between gap-4 py-3">
               <span className="capitalize text-ink-200">{name}</span>
@@ -95,7 +95,7 @@ export function SystemPanel() {
               ) : feature.configured ? (
                 <Badge tone="positive" dot>Configured</Badge>
               ) : (
-                <span className="text-right text-xs text-amber-300">Missing {feature.missing.join(", ")}</span>
+                <span className="text-right text-xs text-amber-700">Missing {feature.missing.join(", ")}</span>
               )}
             </li>
           ))}

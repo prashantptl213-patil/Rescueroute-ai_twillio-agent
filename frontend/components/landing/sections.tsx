@@ -21,8 +21,8 @@ import { WebCallPanel } from "@/components/web-call/web-call-panel";
 function SectionHeading({ eyebrow, title, children }: { eyebrow: string; title: ReactNode; children?: ReactNode }) {
   return (
     <div className="mx-auto max-w-3xl text-center">
-      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-400">{eyebrow}</p>
-      <h2 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">{title}</h2>
+      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">{eyebrow}</p>
+      <h2 className="mt-3 text-3xl font-semibold tracking-tight text-ink-50 sm:text-4xl">{title}</h2>
       {children && <p className="mt-4 text-base leading-relaxed text-ink-300">{children}</p>}
     </div>
   );
@@ -77,9 +77,9 @@ export function HowItWorks() {
             <li key={title} className="glass group relative rounded-2xl p-6 transition hover:-translate-y-1 hover:ring-1 hover:ring-brand-500/30">
               <span className="font-mono text-xs text-ink-400">0{index + 1}</span>
               <span className="mt-4 grid h-11 w-11 place-items-center rounded-xl bg-brand-500/10 ring-1 ring-brand-500/25">
-                <Icon className="h-5 w-5 text-brand-300" aria-hidden />
+                <Icon className="h-5 w-5 text-brand-600" aria-hidden />
               </span>
-              <h3 className="mt-5 font-semibold text-white">{title}</h3>
+              <h3 className="mt-5 font-semibold text-ink-50">{title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-300">{text}</p>
             </li>
           ))}
@@ -146,9 +146,9 @@ export function Engineering() {
         </SectionHeading>
         <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(({ icon: Icon, title, text }) => (
-            <article key={title} className="glass rounded-2xl p-6 transition hover:ring-1 hover:ring-white/15">
-              <Icon className="h-5 w-5 text-brand-400" aria-hidden />
-              <h3 className="mt-4 font-semibold text-white">{title}</h3>
+            <article key={title} className="glass rounded-2xl p-6 transition hover:ring-1 hover:ring-shade/15">
+              <Icon className="h-5 w-5 text-brand-600" aria-hidden />
+              <h3 className="mt-4 font-semibold text-ink-50">{title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-300">{text}</p>
             </article>
           ))}
@@ -177,11 +177,11 @@ export function Architecture() {
             {LAYERS.map((layer, index) => (
               <div key={layer.label} className="relative">
                 <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-400">
-                  <Layers className="h-3.5 w-3.5 text-brand-400" aria-hidden /> {layer.label}
+                  <Layers className="h-3.5 w-3.5 text-brand-600" aria-hidden /> {layer.label}
                 </p>
                 <ul className="space-y-2">
                   {layer.items.map((item) => (
-                    <li key={item} className="rounded-xl border border-white/8 bg-ink-900/70 px-3 py-2.5 text-sm text-ink-200">
+                    <li key={item} className="rounded-xl border border-shade/12 bg-ink-900/70 px-3 py-2.5 text-sm text-ink-200">
                       {item}
                     </li>
                   ))}
@@ -224,7 +224,7 @@ export function TechStack() {
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-ink-400">Tech stack</p>
         <ul className="mt-6 flex flex-wrap justify-center gap-2">
           {STACK.map((item) => (
-            <li key={item} className="rounded-full border border-white/8 bg-white/[0.03] px-4 py-1.5 text-sm text-ink-300">
+            <li key={item} className="rounded-full border border-shade/12 bg-shade/[0.03] px-4 py-1.5 text-sm text-ink-300">
               {item}
             </li>
           ))}

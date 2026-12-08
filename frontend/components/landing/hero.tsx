@@ -18,12 +18,12 @@ export function Hero() {
 
       <div className="relative mx-auto max-w-7xl px-5 pb-20 pt-20 sm:px-8 sm:pt-28">
         <div className="mx-auto max-w-4xl text-center">
-          <p className="mx-auto inline-flex animate-fade-up items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-xs font-medium text-ink-300">
+          <p className="mx-auto inline-flex animate-fade-up items-center gap-2 rounded-full border border-shade/10 bg-shade/5 px-4 py-1.5 text-xs font-medium text-ink-300">
             <span className="h-1.5 w-1.5 rounded-full bg-signal-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
             Gemini Live · Twilio Media Streams · FastAPI · Next.js
           </p>
           <h1
-            className="mt-7 animate-fade-up text-4xl font-semibold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl"
+            className="mt-7 animate-fade-up text-4xl font-semibold leading-[1.05] tracking-tight text-ink-50 sm:text-6xl lg:text-7xl"
             style={{ animationDelay: "80ms" }}
           >
             The AI dispatcher that <span className="text-gradient">answers every breakdown call.</span>
@@ -53,7 +53,7 @@ export function Hero() {
           >
             {HIGHLIGHTS.map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-2">
-                <Icon className="h-4 w-4 text-brand-400" aria-hidden /> {text}
+                <Icon className="h-4 w-4 text-brand-600" aria-hidden /> {text}
               </li>
             ))}
           </ul>

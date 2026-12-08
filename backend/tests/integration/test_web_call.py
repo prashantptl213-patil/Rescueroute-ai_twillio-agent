@@ -144,3 +144,4 @@ def test_gemini_unavailable_tells_the_browser() -> None:
             ended = json.loads(ws.receive_text())
     assert ended["event"] == "ended" and ended["reason"] == "gemini_unavailable"
     assert "technical problem" in ended["message"]
+    assert _redis_hash(call["call_sid"])["status"] == "failed"  # not shown as a completed call

@@ -18,7 +18,7 @@ function Breakdown({ title, counts }: { title: string; counts: Counts }) {
                 <span className="capitalize text-ink-200">{humanize(key)}</span>
                 <span className="font-mono text-xs tabular-nums text-ink-400">{n}</span>
               </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-white/6">
+              <div className="mt-1.5 h-1.5 rounded-full bg-shade/6">
                 <div
                   className="h-1.5 rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-700"
                   style={{ width: `${(n / max) * 100}%` }}
@@ -76,7 +76,7 @@ export function AnalyticsPanel({ ops }: { ops: Operations }) {
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/6">
+            <tbody className="divide-y divide-shade/10">
               {stats.tools.map((t) => {
                 const success = t.calls ? (t.calls - t.failures) / t.calls : 0;
                 return (
@@ -85,7 +85,7 @@ export function AnalyticsPanel({ ops }: { ops: Operations }) {
                     <td className="px-5 py-2.5 tabular-nums text-ink-300">{t.calls}</td>
                     <td className="px-5 py-2.5">
                       <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-20 rounded-full bg-white/6">
+                        <div className="h-1.5 w-20 rounded-full bg-shade/6">
                           <div className="h-1.5 rounded-full bg-signal-500" style={{ width: `${Math.round(success * 100)}%` }} />
                         </div>
                         <span className="font-mono text-xs text-ink-400">{Math.round(success * 100)}%</span>

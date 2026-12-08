@@ -163,6 +163,10 @@ class _TwilioEnding:
             await self._redirect(settings, self._call_sid, str(exit_twiml()))
 
 
+# A browser call that ended for one of these reasons never really took place: record it as failed.
+FAILED_END_REASONS = frozenset({"gemini_unavailable", "malformed_stream", "unknown"})
+
+
 async def run_call(
     websocket: WebSocket,
     app_state: Any,
@@ -211,8 +215,9 @@ async def run_call(
         await registry.unregister(start.call_sid)
         if final_status is not None:
             # No Twilio status callback will come (browser call): record the end ourselves.
+            status = "failed" if reason in FAILED_END_REASONS else final_status
             with suppress(Exception):
-                await calls.mark_finished(start.call_sid, final_status)
+                await calls.mark_finished(start.call_sid, status)
         # Shielded and tracked: shutdown waits for it before closing PostgreSQL and Redis.
         archive = asyncio.create_task(
             archive_finished_call(app_state, calls, start.call_sid, bridge.workflow_state, reason), name="call_archive"

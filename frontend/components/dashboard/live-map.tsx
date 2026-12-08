@@ -8,9 +8,9 @@ import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip, useMap
 
 import type { MapJob, MapProvider } from "@/types/operations";
 
-const BREAKDOWN = "#f87171";
-const ASSIGNED = "#ff8a4c";
-const IDLE = "#7d89a6";
+const BREAKDOWN = "#dc2626";
+const ASSIGNED = "#ea580c";
+const IDLE = "#475569";
 
 // Fit the viewport to the active jobs whenever the set of jobs changes (all providers when there are none).
 function FitToJobs({ points, signature }: { points: [number, number][]; signature: string }) {
@@ -46,7 +46,6 @@ export default function LiveMap({
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        className="rr-dark-tiles"
       />
       {providers
         .filter((provider) => !busy.has(provider.code))

@@ -56,17 +56,17 @@ export function BookingsPanel({
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/6">
+            <tbody className="divide-y divide-shade/10">
               {bookings.map((b) => (
                 <tr
                   key={b.reference}
                   onClick={() => onSelect(b.reference)}
                   className={cn(
-                    "cursor-pointer transition hover:bg-white/[0.03]",
+                    "cursor-pointer transition hover:bg-shade/[0.03]",
                     selected === b.reference && "bg-brand-500/[0.07]",
                   )}
                 >
-                  <td className="px-4 py-3 font-mono text-xs font-semibold text-white">{b.reference}</td>
+                  <td className="px-4 py-3 font-mono text-xs font-semibold text-ink-50">{b.reference}</td>
                   <td className="px-4 py-3 capitalize text-ink-200">{humanize(b.service)}</td>
                   <td className="px-4 py-3 text-ink-300">{b.provider_name}</td>
                   <td className="px-4 py-3 tabular-nums text-ink-200">
@@ -90,7 +90,7 @@ export function BookingsPanel({
           <div className="space-y-5 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-mono text-lg font-semibold text-white">{detail.reference}</p>
+                <p className="font-mono text-lg font-semibold text-ink-50">{detail.reference}</p>
                 <p className="mt-0.5 text-sm capitalize text-ink-400">
                   {humanize(detail.service)} · {detail.provider_name}
                 </p>
@@ -135,17 +135,17 @@ export function BookingsPanel({
               </button>
             </div>
 
-            <div className="border-t border-white/6 pt-4">
+            <div className="border-t border-shade/10 pt-4">
               <h3 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-400">
                 <History className="h-3.5 w-3.5" /> History
               </h3>
-              <ol className="relative space-y-3 border-l border-white/10 pl-4">
+              <ol className="relative space-y-3 border-l border-shade/10 pl-4">
                 {detail.history.map((entry, index) => (
                   <li key={`${entry.at}-${index}`} className="relative text-xs">
                     <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-brand-500 ring-4 ring-ink-900" />
                     <p className="text-ink-200">
                       {entry.from ? `${humanize(entry.from)} → ` : ""}
-                      <span className="font-semibold text-white">{humanize(entry.to)}</span>
+                      <span className="font-semibold text-ink-50">{humanize(entry.to)}</span>
                     </p>
                     <p className="text-ink-400">
                       {formatDateTime(entry.at)} · {entry.by}

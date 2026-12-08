@@ -7,7 +7,7 @@ import { NAV, SITE } from "@/lib/site";
 
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-white/6 bg-ink-950/70 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-shade/14 bg-ink-950/70 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-5 sm:px-8">
         <BrandMark />
         <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
@@ -34,7 +34,7 @@ export function SiteHeader() {
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/6">
+    <footer className="border-t border-shade/14">
       <div className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-10 text-sm text-ink-400 sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <div className="flex items-center gap-3">
           <BrandMark compact />
@@ -43,10 +43,10 @@ export function SiteFooter() {
           </p>
         </div>
         <div className="flex items-center gap-5">
-          <a href={SITE.repository} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-white">
+          <a href={SITE.repository} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-ink-50">
             <GithubIcon className="h-4 w-4" /> Source
           </a>
-          <Link href="/dashboard" className="hover:text-white">
+          <Link href="/dashboard" className="hover:text-ink-50">
             Operations dashboard
           </Link>
           <span>MIT licence</span>

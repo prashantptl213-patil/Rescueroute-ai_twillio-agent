@@ -63,16 +63,16 @@ export function Results() {
                 <div key={label} className="glass rounded-2xl p-6">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-medium uppercase tracking-wider text-ink-400">{label}</p>
-                    <Icon className="h-4 w-4 text-brand-400" aria-hidden />
+                    <Icon className="h-4 w-4 text-brand-600" aria-hidden />
                   </div>
-                  <p className="mt-3 text-4xl font-semibold tracking-tight text-white tabular-nums">{value}</p>
+                  <p className="mt-3 text-4xl font-semibold tracking-tight text-ink-50 tabular-nums">{value}</p>
                   <p className="mt-1 text-xs text-ink-400">{hint}</p>
                 </div>
               ))}
             </div>
             <p className="mt-6 text-center text-xs text-ink-400">
               Run {data.run_at} with {data.model}. Latency is text-in to first audio-out and excludes phone-network delay.{" "}
-              <a className="text-brand-300 hover:underline" href={`${SITE.repository}/blob/main/evaluation/REPORT.md`}>
+              <a className="text-brand-600 hover:underline" href={`${SITE.repository}/blob/main/evaluation/REPORT.md`}>
                 Full report
               </a>
             </p>
@@ -80,8 +80,8 @@ export function Results() {
         ) : (
           <div className="glass mx-auto mt-12 max-w-2xl rounded-2xl p-8 text-center text-sm text-ink-300">
             Results appear here after a complete run of all 123 scenarios (
-            <code className="font-mono text-brand-300">evaluation/eval_runner.py</code>, then{" "}
-            <code className="font-mono text-brand-300">evaluation/publish.py</code>). Only measured numbers are shown.
+            <code className="font-mono text-brand-600">evaluation/eval_runner.py</code>, then{" "}
+            <code className="font-mono text-brand-600">evaluation/publish.py</code>). Only measured numbers are shown.
           </div>
         )}
       </div>

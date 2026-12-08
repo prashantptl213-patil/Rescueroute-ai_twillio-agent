@@ -93,9 +93,9 @@ function SignIn({ onConnect }: { onConnect: (token: string) => Promise<void> }) 
       <div className="pointer-events-none absolute h-96 w-96 rounded-full bg-brand-500/20 blur-[100px]" />
       <div className="glass relative w-full max-w-md animate-fade-up rounded-3xl p-8">
         <BrandMark />
-        <h1 className="mt-8 text-2xl font-semibold tracking-tight text-white">Operations dashboard</h1>
+        <h1 className="mt-8 text-2xl font-semibold tracking-tight text-ink-50">Operations dashboard</h1>
         <p className="mt-2 text-sm leading-relaxed text-ink-300">
-          Enter the <code className="font-mono text-brand-300">DASHBOARD_TOKEN</code> from your <code className="font-mono">.env</code>.
+          Enter the <code className="font-mono text-brand-600">DASHBOARD_TOKEN</code> from your <code className="font-mono">.env</code>.
           It is kept for this browser tab only and sent only to {API_BASE_URL}.
         </p>
         <form
@@ -121,7 +121,7 @@ function SignIn({ onConnect }: { onConnect: (token: string) => Promise<void> }) 
             />
           </div>
           {error && (
-            <p role="alert" className="flex items-center gap-2 text-sm text-alert-400">
+            <p role="alert" className="flex items-center gap-2 text-sm text-alert-600">
               <CircleAlert className="h-4 w-4" /> {error}
             </p>
           )}
@@ -129,7 +129,7 @@ function SignIn({ onConnect }: { onConnect: (token: string) => Promise<void> }) 
             {busy && <LoaderCircle className="h-4 w-4 animate-spin" />} Connect
           </button>
         </form>
-        <Link href="/" className="mt-6 block text-center text-sm text-ink-400 hover:text-white">
+        <Link href="/" className="mt-6 block text-center text-sm text-ink-400 hover:text-ink-50">
           ← Back to the live demo
         </Link>
       </div>
@@ -160,7 +160,7 @@ export function DashboardApp() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/6 bg-ink-900/60 px-4 py-5 backdrop-blur-xl lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-shade/14 bg-ink-900/60 px-4 py-5 backdrop-blur-xl lg:flex">
         <div className="px-2">
           <BrandMark />
         </div>
@@ -174,14 +174,14 @@ export function DashboardApp() {
               className={cn(
                 "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition",
                 section === key
-                  ? "bg-brand-500/10 text-white ring-1 ring-brand-500/25"
-                  : "text-ink-300 hover:bg-white/5 hover:text-white",
+                  ? "bg-brand-500/10 text-ink-50 ring-1 ring-brand-500/25"
+                  : "text-ink-300 hover:bg-shade/5 hover:text-ink-50",
               )}
             >
-              <Icon className={cn("h-4 w-4", section === key ? "text-brand-400" : "text-ink-400")} aria-hidden />
+              <Icon className={cn("h-4 w-4", section === key ? "text-brand-600" : "text-ink-400")} aria-hidden />
               {label}
               {key === "calls" && activeCalls > 0 && (
-                <span className="ml-auto rounded-full bg-signal-500/15 px-2 py-0.5 text-[11px] text-signal-400">{activeCalls}</span>
+                <span className="ml-auto rounded-full bg-signal-500/15 px-2 py-0.5 text-[11px] text-signal-600">{activeCalls}</span>
               )}
             </button>
           ))}
@@ -195,13 +195,13 @@ export function DashboardApp() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-white/6 bg-ink-950/75 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 border-b border-shade/14 bg-ink-950/75 backdrop-blur-xl">
           <div className="flex h-16 items-center justify-between gap-4 px-5 sm:px-8">
             <div className="flex items-center gap-3">
               <div className="lg:hidden">
                 <BrandMark compact />
               </div>
-              <h1 className="text-lg font-semibold tracking-tight text-white">{current.label}</h1>
+              <h1 className="text-lg font-semibold tracking-tight text-ink-50">{current.label}</h1>
             </div>
             <div className="flex items-center gap-3">
               <Badge tone={connection.tone} dot>
@@ -220,7 +220,7 @@ export function DashboardApp() {
                 onClick={() => go(key)}
                 className={cn(
                   "whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium",
-                  section === key ? "bg-brand-500/15 text-white" : "text-ink-400",
+                  section === key ? "bg-brand-500/15 text-ink-50" : "text-ink-400",
                 )}
               >
                 {label}
@@ -231,7 +231,7 @@ export function DashboardApp() {
 
         <main className="flex-1 px-5 py-6 sm:px-8">
           {ops.error && (
-            <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-alert-400/25 bg-alert-400/10 px-4 py-3 text-sm text-alert-400">
+            <div role="alert" className="mb-5 flex items-start justify-between gap-3 rounded-xl border border-alert-400/25 bg-alert-400/10 px-4 py-3 text-sm text-alert-600">
               <span className="flex items-start gap-2">
                 <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" /> {ops.error}
               </span>

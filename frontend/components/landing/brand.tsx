@@ -8,8 +8,8 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
         <Siren className="h-5 w-5 text-white" aria-hidden />
       </span>
       {!compact && (
-        <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-white">
-          RescueRoute <span className="text-brand-400">AI</span>
+        <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-ink-50">
+          RescueRoute <span className="text-brand-600">AI</span>
         </span>
       )}
     </Link>
