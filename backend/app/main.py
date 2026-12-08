@@ -19,11 +19,32 @@ from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
 from app.utils.logging import configure_logging, get_logger
+from app.voice.call_bridge import LiveSessionFactory
+from app.voice.call_control import CallRedirector, redirect_call
+from app.voice.gemini_live import GeminiLiveError, GeminiLiveSession, create_client
+from app.voice.session_manager import CallSessionRegistry
 
 log = get_logger("app.main")
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def default_live_factory(settings: Settings) -> LiveSessionFactory:
+    """One shared SDK client; one Gemini Live session per call."""
+    client = create_client(settings) if settings.google_api_key else None
+
+    def factory(config):  # type: ignore[no-untyped-def]
+        if client is None:
+            raise GeminiLiveError("GOOGLE_API_KEY is not configured")
+        return GeminiLiveSession(client, settings.gemini_live_model, config)
+
+    return factory
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    live_factory: LiveSessionFactory | None = None,
+    call_redirector: CallRedirector | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json_output=settings.app_env != "development")
 
@@ -33,6 +54,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # reports the problem) if PostgreSQL or Redis is briefly unavailable.
         app.state.database = Database(settings.database_url.get_secret_value())
         app.state.redis = create_redis(settings.redis_url.get_secret_value())
+        app.state.call_registry = CallSessionRegistry(settings.max_concurrent_calls)
+        if getattr(app.state, "live_factory", None) is None:
+            app.state.live_factory = default_live_factory(settings)
         log.info(
             "app.startup",
             environment=settings.app_env,
@@ -44,6 +68,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            # End live calls first so callers hear a message instead of dead air.
+            await app.state.call_registry.shutdown()
             await app.state.redis.aclose()
             await app.state.database.dispose()
             log.info("app.shutdown")
@@ -58,6 +84,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if settings.app_env == "production" else "/openapi.json",
     )
     app.state.settings = settings
+    # Tests inject a fake Gemini and a recording redirector here.
+    app.state.live_factory = live_factory
+    app.state.call_redirector = call_redirector or redirect_call
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.frontend_origin.split(",") if o.strip()],

@@ -38,7 +38,8 @@ python -m scripts.check_env   # prints variable names only, never values
 | `TWILIO_AUTH_TOKEN` | Twilio Console, "Account Info" (click to reveal) | Used to verify that webhooks really come from Twilio. Treat it as a password. |
 | `TWILIO_PHONE_NUMBER` | Twilio Console → Phone Numbers → Manage → Active numbers | E.164 format, for example `+15551234567`. |
 | `TWILIO_WEBHOOK_SHARED_KEY` | Twilio Console → Webhook Signature Settings | Only if your account signs webhooks with HMAC-SHA256. Without it, Twilio signs with the Auth Token. |
-| `VOICE_PIPELINE` | You choose | `greeting` (Phase 1): answer, speak the disclosure and safety notice, hang up. Phase 3 adds `media_stream`. |
+| `VOICE_PIPELINE` | You choose | `media_stream` (default): bridge the call to Gemini Live. `greeting`: the Phase 1 connectivity test (speak, hang up). |
+| `MAX_CONCURRENT_CALLS` | `10` | Per backend process. Further callers hear "all lines are busy". |
 | `PUBLIC_BASE_URL` | Your tunnel or host (section 4) | HTTPS origin only: no path, no trailing slash. Leading and trailing spaces are stripped. |
 | `DASHBOARD_TOKEN` | You generate it (section 3) | At least 32 characters. Protects the dashboard API. |
 | `FRONTEND_ORIGIN` | Where the dashboard runs | Allowed CORS origin. Separate several with commas. |
@@ -55,6 +56,8 @@ python -m scripts.check_env   # prints variable names only, never values
 | `SESSION_TTL_SECONDS` | `3600` | How long Redis keeps call session state. |
 | `NEXT_PUBLIC_API_BASE_URL` | Backend URL as seen by the browser | Inlined into the JavaScript bundle **at build time**. Never put secrets here. |
 
+> Use `127.0.0.1`, not `localhost`, in `DATABASE_URL` and `REDIS_URL`. On Windows `localhost` resolves to IPv6 `::1` first; Docker publishes these ports on IPv4 only, so every new connection waits about 2 seconds before falling back (measured: 2064 ms vs 12 ms).
+>
 > The default ports 55432 and 56379 avoid clashes with other PostgreSQL and Redis installs on the same machine. Both are published on `127.0.0.1` only, so they are never reachable from the network.
 
 ## 3. Generate a dashboard token

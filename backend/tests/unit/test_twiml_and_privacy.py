@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.schemas.twilio import STATUS_RANK, StatusCallback, VoiceWebhook
 from app.utils.privacy import mask_phone
-from app.voice.twilio_webhook import failure_twiml, greeting_twiml
+from app.voice.twiml import failure_twiml, greeting_twiml
 from tests.twilio_helpers import new_call_sid, status_params, voice_params
 
 

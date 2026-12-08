@@ -1,0 +1,82 @@
+"""TwiML documents returned to Twilio or pushed onto live calls."""
+
+from __future__ import annotations
+
+from twilio.twiml.voice_response import Connect, Stream, VoiceResponse
+
+LANGUAGE = "en-US"
+MEDIA_STREAM_PATH = "/ws/media"
+
+GREETING = (
+    "Hello, you have reached RescueRoute, an A.I. roadside assistance agent. "
+    "This is a hackathon demonstration. Service providers are simulated, and no real vehicle will be sent."
+)
+SAFETY_NOTICE = "If you or anyone else is in danger, please hang up and call your local emergency number now."
+PHASE1_TEST_MESSAGE = "Your call reached our server successfully. The voice assistant is not switched on yet. Goodbye."
+FAILURE_MESSAGE = (
+    "Sorry, RescueRoute is having a technical problem and cannot take your call right now. "
+    "If you are in danger, please hang up and call your local emergency number."
+)
+BUSY_MESSAGE = (
+    "Sorry, all RescueRoute lines are busy right now. Please try again in a few minutes. "
+    "If you are in danger, please hang up and call your local emergency number."
+)
+DROPPED_MESSAGE = (
+    "Sorry, we lost the connection to the RescueRoute assistant and have to end this call. "
+    "Please call again. If you are in danger, please call your local emergency number."
+)
+TIME_LIMIT_MESSAGE = "This call has reached its time limit. Thank you for calling RescueRoute. Goodbye."
+
+
+def _say_and_hang_up(*messages: str) -> VoiceResponse:
+    response = VoiceResponse()
+    for message in messages:
+        response.say(message, language=LANGUAGE)
+    response.hangup()
+    return response
+
+
+def greeting_twiml() -> VoiceResponse:
+    """Phase 1 connectivity test: disclose, give the safety notice, confirm, hang up."""
+    response = VoiceResponse()
+    response.say(GREETING, language=LANGUAGE)
+    response.pause(length=1)
+    response.say(SAFETY_NOTICE, language=LANGUAGE)
+    response.pause(length=1)
+    response.say(PHASE1_TEST_MESSAGE, language=LANGUAGE)
+    response.hangup()
+    return response
+
+
+def media_stream_twiml(ws_origin: str, stream_token: str) -> VoiceResponse:
+    """Bridge the call to ``/ws/media``.
+
+    The single-use token travels as a ``<Parameter>`` (Stream URLs may not
+    carry query strings) and arrives in the ``start`` message. When the
+    server closes the WebSocket, Twilio continues with the TwiML after
+    ``<Connect>``: here, a hang-up.
+    """
+    response = VoiceResponse()
+    connect = Connect()
+    stream = Stream(url=ws_origin + MEDIA_STREAM_PATH)
+    stream.parameter(name="token", value=stream_token)
+    connect.append(stream)
+    response.append(connect)
+    response.hangup()
+    return response
+
+
+def failure_twiml() -> VoiceResponse:
+    return _say_and_hang_up(FAILURE_MESSAGE)
+
+
+def busy_twiml() -> VoiceResponse:
+    return _say_and_hang_up(BUSY_MESSAGE)
+
+
+def dropped_twiml() -> VoiceResponse:
+    return _say_and_hang_up(DROPPED_MESSAGE)
+
+
+def time_limit_twiml() -> VoiceResponse:
+    return _say_and_hang_up(TIME_LIMIT_MESSAGE)

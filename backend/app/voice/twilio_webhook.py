@@ -20,29 +20,19 @@ from redis.asyncio import Redis
 from twilio.twiml.voice_response import VoiceResponse
 
 from app.config import Settings
-from app.dependencies import get_redis, settings_dependency
+from app.dependencies import get_call_registry, get_redis, settings_dependency
 from app.schemas.twilio import StatusCallback, VoiceWebhook
 from app.utils.logging import get_logger
 from app.utils.privacy import mask_phone
 from app.voice.call_lifecycle import CallLifecycleStore
+from app.voice.session_manager import CallSessionRegistry
 from app.voice.twilio_signature import TwilioForm
+from app.voice.twiml import busy_twiml, failure_twiml, greeting_twiml, media_stream_twiml
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 log = get_logger("app.voice.webhook")
 
 TWIML_MEDIA_TYPE = "application/xml"
-LANGUAGE = "en-US"
-
-GREETING = (
-    "Hello, you have reached RescueRoute, an A.I. roadside assistance agent. "
-    "This is a hackathon demonstration. Service providers are simulated, and no real vehicle will be sent."
-)
-SAFETY_NOTICE = "If you or anyone else is in danger, please hang up and call your local emergency number now."
-PHASE1_TEST_MESSAGE = "Your call reached our server successfully. The voice assistant is not switched on yet. Goodbye."
-FAILURE_MESSAGE = (
-    "Sorry, RescueRoute is having a technical problem and cannot take your call right now. "
-    "If you are in danger, please hang up and call your local emergency number."
-)
 
 
 def lifecycle_store(
@@ -57,30 +47,12 @@ def twiml(response: VoiceResponse) -> Response:
     return Response(content=str(response), media_type=TWIML_MEDIA_TYPE)
 
 
-def greeting_twiml() -> VoiceResponse:
-    """Phase 1 pipeline: disclose, give the safety notice, confirm connectivity, hang up."""
-    response = VoiceResponse()
-    response.say(GREETING, language=LANGUAGE)
-    response.pause(length=1)
-    response.say(SAFETY_NOTICE, language=LANGUAGE)
-    response.pause(length=1)
-    response.say(PHASE1_TEST_MESSAGE, language=LANGUAGE)
-    response.hangup()
-    return response
-
-
-def failure_twiml() -> VoiceResponse:
-    response = VoiceResponse()
-    response.say(FAILURE_MESSAGE, language=LANGUAGE)
-    response.hangup()
-    return response
-
-
 @router.post("/incoming", response_class=Response)
 async def incoming_call(
     form: TwilioForm,
     settings: Annotated[Settings, Depends(settings_dependency)],
     calls: Annotated[CallLifecycleStore, Depends(lifecycle_store)],
+    registry: Annotated[CallSessionRegistry, Depends(get_call_registry)],
 ) -> Response:
     try:
         call = VoiceWebhook.model_validate(dict(form))
@@ -104,7 +76,21 @@ async def incoming_call(
     except Exception as exc:  # noqa: BLE001 - tracking must never block answering the call
         log.error("call.lifecycle.store_failed", error_type=type(exc).__name__)
 
-    return twiml(greeting_twiml())
+    if settings.voice_pipeline == "greeting":
+        return twiml(greeting_twiml())
+
+    if not registry.has_capacity():
+        log.warning("call.rejected_busy", active_calls=registry.active_count)
+        return twiml(busy_twiml())
+    if settings.google_api_key is None:
+        log.error("call.gemini_not_configured")
+        return twiml(failure_twiml())
+    try:
+        token = await calls.issue_stream_token(call.call_sid)
+    except Exception as exc:  # noqa: BLE001 - without a token the stream cannot be admitted
+        log.error("call.stream_token_failed", error_type=type(exc).__name__)
+        return twiml(failure_twiml())
+    return twiml(media_stream_twiml(settings.public_ws_origin, token))  # type: ignore[arg-type]
 
 
 @router.post("/status", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

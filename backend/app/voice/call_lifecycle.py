@@ -12,6 +12,8 @@ backwards, even when two callbacks are processed at the same moment.
 
 from __future__ import annotations
 
+import json
+import secrets
 import time
 from typing import Any
 
@@ -23,8 +25,20 @@ from app.utils.privacy import mask_phone
 ACTIVE_CALLS_KEY = "rr:calls:active"
 
 
+STREAM_TOKEN_TTL_SECONDS = 120
+MAX_TRANSCRIPT_ENTRIES = 500
+
+
 def call_key(call_sid: str) -> str:
     return f"rr:call:{call_sid}"
+
+
+def transcript_key(call_sid: str) -> str:
+    return f"rr:call:{call_sid}:transcript"
+
+
+def stream_token_key(call_sid: str) -> str:
+    return f"rr:stream_token:{call_sid}"
 
 
 # KEYS[1] call hash, KEYS[2] active set
@@ -106,3 +120,37 @@ class CallLifecycleStore:
     async def active_call_sids(self) -> list[str]:
         await self._redis.zremrangebyscore(ACTIVE_CALLS_KEY, "-inf", time.time() - self._stale_after)
         return await self._redis.zrange(ACTIVE_CALLS_KEY, 0, -1)
+
+    async def set_fields(self, call_sid: str, **fields: object) -> None:
+        """Store extra facts about a call (stream SID, stage, latency...)."""
+        values = {name: str(value) for name, value in fields.items() if value is not None}
+        if not values:
+            return
+        key = call_key(call_sid)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.hset(key, mapping=values)
+            pipe.expire(key, self._ttl)
+            await pipe.execute()
+
+    async def append_transcript(self, call_sid: str, role: str, text: str) -> None:
+        entry = json.dumps({"role": role, "text": text, "ts": round(time.time(), 3)})
+        key = transcript_key(call_sid)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.rpush(key, entry)
+            pipe.ltrim(key, -MAX_TRANSCRIPT_ENTRIES, -1)
+            pipe.expire(key, self._ttl)
+            await pipe.execute()
+
+    async def transcript(self, call_sid: str) -> list[dict[str, Any]]:
+        return [json.loads(item) for item in await self._redis.lrange(transcript_key(call_sid), 0, -1)]
+
+    async def issue_stream_token(self, call_sid: str) -> str:
+        """A single-use secret that binds the media WebSocket to this call."""
+        token = secrets.token_urlsafe(24)
+        await self._redis.set(stream_token_key(call_sid), token, ex=STREAM_TOKEN_TTL_SECONDS)
+        return token
+
+    async def consume_stream_token(self, call_sid: str, token: str | None) -> bool:
+        """True only for the token issued for this call, and only once."""
+        stored = await self._redis.getdel(stream_token_key(call_sid))
+        return bool(stored and token and secrets.compare_digest(stored, token))

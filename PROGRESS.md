@@ -7,8 +7,8 @@
 | 0 | Project foundation and environment setup | ✅ Complete | 2026-12-08 |
 | 1 | Twilio incoming telephone call | 🟡 Code and mock tests complete; real call pending | 2026-12-08 (mocks) |
 | 2 | Standalone Gemini Live API | ✅ Complete (live API verified; human mic conversation pending) | 2026-12-08 |
-| 3 | Twilio bidirectional audio bridge | ⏳ Next | |
-| 4 | Real-time interruptions and turn-taking | Pending | |
+| 3 | Twilio bidirectional audio bridge | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
+| 4 | Real-time interruptions and turn-taking | ⏳ Next | |
 | 5 | AI agent and tool execution | Pending | |
 | 6 | PostgreSQL and Redis | Pending | |
 | 7 | Location intelligence and provider matching | Pending | |
@@ -46,6 +46,14 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | `live_check.py` against real `gemini-4-live` (synthesized speech) | 4 of 4 passed; connect 1.7 s; first agent audio 248–473 ms after input ended |
 | `mic_test.py --seconds 20` (real mic/headphones) | Streams and playback work; 11.1 s of agent audio played. Two-way conversation with a person not yet verified. |
 
+### Phase 3 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 111 passed, 0 failed, 0 skipped (16 s) |
+| Twilio simulator `conversation` with real `gemini-4-live` | 5 of 5 passed; response latency median 1,692 ms, p95 1,714 ms; 0 frames dropped |
+| Twilio simulator `interrupt` | `clear` sent 454 ms after barge-in; agent switched to the new request |
+| Real phone call | Not yet performed |
+
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
 - Phase 1: no real phone call has reached the backend yet (only signed mock requests).
@@ -72,6 +80,13 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Resampling with `soxr` quality `LQ`, streaming | Measured: HQ adds about 81 ms (8→16 kHz) and 50 ms (24→8 kHz); LQ about 12 ms and 37 ms, and still filters out high frequencies (QQ does not, so 24→8 kHz would distort). `audioop` is deprecated and removed in Python 3.13. |
 | System instruction built from sections, with a "no tools yet" section | Before tools exist, the agent states its limits instead of inventing providers or prices. |
 | Sliding-window context compression and resumption handles on every session | Lifts the 15-minute audio session limit; handles ready for reconnecting. |
+| μ-law via NumPy lookup tables implementing the Sun G.711 reference | Exactly equal to `audioop` for all 65,536 inputs (tested); `audioop` is gone in Python 3.13. |
+| Inbound resampling `QQ`, outbound `LQ` (revised from "LQ both ways") | Measured: `LQ` 8→16 kHz holds back ~60 ms, while `QQ` outputs immediately at 71.5 dB SNR. Downsampling needs a real filter: `QQ` passes a 6 kHz tone through at full level (aliasing to 2 kHz), `LQ` suppresses it by 81 dB for ~40 ms. |
+| Single-use stream token in `<Parameter>`, plus the handshake signature | Twilio's docs do not pin down the WebSocket signature URL form; the token binds each stream to a call we answered and blocks replays regardless. Stream URLs cannot carry query strings. |
+| Inbound queue drops the oldest audio; outbound queue applies backpressure | Late caller audio is worse than a tiny gap; agent audio must never be dropped except on interruption. |
+| Only one task writes to the Twilio WebSocket | Frames and `clear` can never interleave. |
+| A call that ends while the caller is still on the line is redirected (REST) to spoken TwiML | The caller always hears why the call ended, never silence. |
+| `127.0.0.1` instead of `localhost` for local PostgreSQL/Redis | On Windows `localhost` tries IPv6 first; each connection waited 2,064 ms vs 12 ms. The test suite went from 78 s to 16 s. |
 | System fonts in the frontend instead of `next/font/google` | Docker builds need no network access to Google Fonts. |
 | Next.js 16 `output: "standalone"` | Small runtime image that runs as the unprivileged `node` user. |
 

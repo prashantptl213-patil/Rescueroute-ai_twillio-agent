@@ -14,9 +14,9 @@ from app.config import Settings, get_settings
 
 # Integration tests reach the Docker Compose services on their host ports.
 TEST_DATABASE_URL = os.getenv(
-    "TEST_DATABASE_URL", "postgresql+asyncpg://rescue:rescue_dev_password@localhost:55432/rescue"
+    "TEST_DATABASE_URL", "postgresql+asyncpg://rescue:rescue_dev_password@127.0.0.1:55432/rescue"
 )
-TEST_REDIS_URL = os.getenv("TEST_REDIS_URL", "redis://localhost:56379/15")
+TEST_REDIS_URL = os.getenv("TEST_REDIS_URL", "redis://127.0.0.1:56379/15")
 
 
 def make_settings(**overrides: object) -> Settings:

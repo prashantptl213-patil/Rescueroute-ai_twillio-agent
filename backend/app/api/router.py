@@ -3,8 +3,9 @@
 from fastapi import APIRouter
 
 from app.api import health
-from app.voice import twilio_webhook
+from app.voice import twilio_stream, twilio_webhook
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(twilio_webhook.router)
+api_router.include_router(twilio_stream.router)

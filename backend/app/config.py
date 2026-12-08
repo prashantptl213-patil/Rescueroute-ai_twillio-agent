@@ -61,9 +61,10 @@ class Settings(BaseSettings):
     # Only needed if the account signs webhooks with HMAC-SHA256 ("Webhook
     # Signature Settings"); otherwise Twilio signs with the Auth Token.
     twilio_webhook_shared_key: SecretStr | None = None
-    # What an answered call does. "greeting" (Phase 1) speaks a connectivity
-    # message and hangs up; Phase 3 adds "media_stream" (audio bridge to Gemini).
-    voice_pipeline: Literal["greeting"] = "greeting"
+    # What an answered call does: "media_stream" bridges the call audio to
+    # Gemini Live (Phase 3+); "greeting" only speaks a connectivity test
+    # message and hangs up (Phase 1, useful for debugging telephony alone).
+    voice_pipeline: Literal["greeting", "media_stream"] = "media_stream"
 
     # --- Public endpoints and dashboard -------------------------------------
     public_base_url: AnyHttpUrl | None = None
@@ -71,8 +72,8 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:3000"
 
     # --- Storage -------------------------------------------------------------
-    database_url: SecretStr = SecretStr("postgresql+asyncpg://rescue:rescue_dev_password@localhost:55432/rescue")
-    redis_url: SecretStr = SecretStr("redis://localhost:56379/0")
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://rescue:rescue_dev_password@127.0.0.1:55432/rescue")
+    redis_url: SecretStr = SecretStr("redis://127.0.0.1:56379/0")
 
     # --- Geographic services ---------------------------------------------------
     geocoding_base_url: AnyHttpUrl = AnyHttpUrl("https://nominatim.openstreetmap.org")
@@ -85,6 +86,8 @@ class Settings(BaseSettings):
     enable_human_handoff: bool = False
     human_handoff_number: str | None = None
     max_call_duration_seconds: int = Field(default=600, ge=30, le=3600)
+    # Calls beyond this are answered with a "lines busy" message (per backend process).
+    max_concurrent_calls: int = Field(default=10, ge=1, le=500)
     session_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
 
     # ------------------------------------------------------------------ validators
