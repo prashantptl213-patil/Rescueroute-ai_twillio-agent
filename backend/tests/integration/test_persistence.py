@@ -93,7 +93,14 @@ def yes(quote: Quote) -> Confirmation:
 async def provider_with_capacity(db: Database, free: int) -> str:
     """A provider set up to have exactly ``free`` open slots."""
     async with db.sessionmaker() as session, session.begin():
-        row = await session.scalar(select(m.Provider).where(m.Provider.is_available.is_(True)).limit(1).offset(7))
+        row = await session.scalar(
+            select(m.Provider)
+            .join(m.ProviderService)
+            .where(m.Provider.is_available.is_(True), m.ProviderService.category == "battery")
+            .order_by(m.Provider.code)
+            .limit(1)
+            .offset(7)
+        )
         row.max_active_jobs = free
         row.current_active_jobs = 0
         return row.code

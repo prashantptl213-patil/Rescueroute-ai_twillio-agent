@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     # Only needed if the account signs webhooks with HMAC-SHA256 ("Webhook
     # Signature Settings"); otherwise Twilio signs with the Auth Token.
     twilio_webhook_shared_key: SecretStr | None = None
+    # Secret for keyed hashes of caller numbers (rate limits, returning callers). Defaults to TWILIO_AUTH_TOKEN.
+    caller_key_secret: SecretStr | None = None
     # What an answered call does: "media_stream" bridges the call audio to
     # Gemini Live (Phase 3+); "greeting" only speaks a connectivity test
     # message and hangs up (Phase 1, useful for debugging telephony alone).
@@ -111,6 +113,14 @@ class Settings(BaseSettings):
     # How long a GPS location-sharing link stays usable.
     location_link_ttl_seconds: int = Field(default=900, ge=60, le=3600)
 
+    # --- Dispatch ---------------------------------------------------------------
+    # Simulated providers move bookings along ASSIGNED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED.
+    dispatch_simulation: bool = True
+    # Seconds between the simulated non-driving steps (assigning, starting work, finishing).
+    dispatch_step_seconds: int = Field(default=30, ge=1, le=3600)
+    # Driving time is the quoted ETA multiplied by this (0.1: a 30-minute ETA arrives after 3 minutes).
+    dispatch_time_scale: float = Field(default=0.1, gt=0, le=1)
+
     # --- Feature flags and limits --------------------------------------------
     demo_mode: bool = True
     enable_sms: bool = False
@@ -142,6 +152,7 @@ class Settings(BaseSettings):
         "twilio_auth_token",
         "twilio_phone_number",
         "twilio_webhook_shared_key",
+        "caller_key_secret",
         "public_base_url",
         "dashboard_token",
         "human_handoff_number",
@@ -219,6 +230,14 @@ class Settings(BaseSettings):
         return self
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def identity_pepper(self) -> bytes:
+        """Secret used for keyed hashes of caller numbers."""
+        for secret in (self.caller_key_secret, self.twilio_auth_token):
+            if secret is not None:
+                return secret.get_secret_value().encode()
+        return b"rescueroute-dev"
+
     @property
     def ranking_weights(self) -> dict[str, float]:
         """The four ranking weights as given (not yet normalised)."""

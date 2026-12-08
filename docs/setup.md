@@ -62,6 +62,9 @@ python -m scripts.check_env   # prints variable names only, never values
 | `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CANDIDATES` | `4`, `10` | OSRM time limit (then estimates for 60 s); nearest eligible providers routed and ranked. |
 | `RANKING_WEIGHT_ETA`, `RANKING_WEIGHT_DISTANCE`, `RANKING_WEIGHT_RATING`, `RANKING_WEIGHT_AFFORDABILITY` | `0.40`, `0.25`, `0.20`, `0.15` | Provider ranking weights; normalised to sum to 1. |
 | `LOCATION_LINK_TTL_SECONDS` | `900` | How long a GPS location-sharing link works. |
+| `DISPATCH_SIMULATION` | `true` | Simulated providers move bookings along ASSIGNED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED. |
+| `DISPATCH_STEP_SECONDS`, `DISPATCH_TIME_SCALE` | `30`, `0.1` | Seconds per non-driving step; driving time = quoted ETA × scale. |
+| `CALLER_KEY_SECRET` | `TWILIO_AUTH_TOKEN` | Secret for keyed hashes of caller numbers (rate limits, returning callers). Set it so rotating the Twilio token does not change them. |
 | `ALEMBIC_DATABASE_URL` | unset | Optional: run migrations against a different database than `DATABASE_URL`. |
 | `TEST_DATABASE_URL` | `postgresql+asyncpg://…/rescue_test` | Database used by the test suite; created and migrated automatically. |
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |

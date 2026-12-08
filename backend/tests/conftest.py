@@ -29,6 +29,8 @@ def make_settings(**overrides: object) -> Settings:
         "log_level": "WARNING",
         # Every test calls from the same test number; rate limiting has its own test.
         "caller_rate_limit": 1000,
+        # The simulator would move other tests' bookings along; dispatch tests drive it directly.
+        "dispatch_simulation": False,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

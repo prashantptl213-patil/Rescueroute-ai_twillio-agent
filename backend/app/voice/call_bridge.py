@@ -190,6 +190,7 @@ class CallBridge:
         calls: CallLifecycleStore | None,
         tools: AgentTools | None = None,
         caller: str = "anonymous",
+        caller_key: str | None = None,
     ) -> None:
         self.call_sid = start.call_sid
         self.stream_sid = start.stream_sid
@@ -199,6 +200,7 @@ class CallBridge:
         self._calls = calls
         self._tools = tools
         self._caller = caller
+        self._caller_key = caller_key
         self._tool_runner: ToolRunner | None = None
         self.caller_input = CallerInputLog()
         self._inbound = InboundConverter()
@@ -633,10 +635,10 @@ class CallBridge:
 
     async def _start_tools(self, tools: AgentTools) -> ToolRunner:
         try:
-            state = await tools.state_store.load(self.call_sid, caller=self._caller)
+            state = await tools.state_store.load(self.call_sid, caller=self._caller, caller_key=self._caller_key)
         except Exception as exc:  # noqa: BLE001 - start with fresh state rather than fail the call
             log.warning("bridge.state_load_failed", error_type=type(exc).__name__)
-            state = CallState(call_sid=self.call_sid, caller=self._caller)
+            state = CallState(call_sid=self.call_sid, caller=self._caller, caller_key=self._caller_key)
         ctx = ToolContext(
             settings=self._settings,
             state=state,

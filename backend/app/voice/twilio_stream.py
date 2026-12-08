@@ -127,10 +127,11 @@ async def media_stream(websocket: WebSocket) -> None:
         await _close(websocket, POLICY_VIOLATION)
         return
 
-    caller = "anonymous"
+    caller, key = "anonymous", None
     if calls is not None:
         with suppress(Exception):
-            caller = (await calls.get(start.call_sid) or {}).get("from_masked") or caller
+            record = await calls.get(start.call_sid) or {}
+            caller, key = record.get("from_masked") or caller, record.get("caller_key")
     bridge = CallBridge(
         websocket=websocket,
         start=start,
@@ -139,6 +140,7 @@ async def media_stream(websocket: WebSocket) -> None:
         calls=calls,
         tools=getattr(app_state, "tools", None),
         caller=caller,
+        caller_key=key,
     )
     try:
         await registry.register(bridge)

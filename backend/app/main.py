@@ -20,6 +20,8 @@ from app.events.publisher import EventPublisher
 from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
+from app.services.bookings import PgBookingStore
+from app.services.dispatch import DispatchService, DispatchSimulator
 from app.services.geocoding import Geocoder
 from app.services.routing import Router
 from app.tools.setup import build_agent_tools
@@ -72,6 +74,17 @@ def create_app(
             if enable_tools
             else None
         )
+        app.state.dispatch = (
+            app.state.tools.services.dispatch
+            if app.state.tools is not None and app.state.tools.services.dispatch is not None
+            else DispatchService(PgBookingStore(app.state.database.sessionmaker), app.state.events)
+        )
+        app.state.dispatch_simulator = None
+        if settings.dispatch_simulation:
+            app.state.dispatch_simulator = DispatchSimulator(
+                settings, app.state.database.sessionmaker, app.state.dispatch, app.state.redis
+            )
+            app.state.dispatch_simulator.start()
         log.info(
             "app.startup",
             environment=settings.app_env,
@@ -85,6 +98,8 @@ def create_app(
         finally:
             # End live calls first so callers hear a message instead of dead air.
             await app.state.call_registry.shutdown()
+            if app.state.dispatch_simulator is not None:
+                await app.state.dispatch_simulator.aclose()
             if app.state.pending_archives:  # let finished calls reach PostgreSQL first
                 await asyncio.wait(app.state.pending_archives, timeout=15)
             if app.state.tools is not None:

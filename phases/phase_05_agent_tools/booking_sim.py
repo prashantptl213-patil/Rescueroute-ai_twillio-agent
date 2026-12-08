@@ -41,7 +41,7 @@ ANSWERS = [
         "yes_correct.wav",
         re.compile(
             r"(is that (the )?(right|correct)|correct (location|address|place)\?|confirm (if|that|the|your)|"
-            r"(does|did) (that|this) (sound|look) right|works for you|is this where|are you (at|near|by|on) )",
+            r"(does|did) (that|this) (sound|look) right|works for you|is this where|are you (at|near|by|on) |\bis (it|that|this) (the|at|on|near|by) )",
             re.I,
         ),
     ),

@@ -28,7 +28,13 @@ from app.agent.state import (
     SafetyStatus,
     ServiceCategory,
 )
-from app.services.bookings import InvalidTransitionError, ProviderUnavailableError
+from app.services.bookings import (
+    REFERENCE_ALPHABET,
+    Booking,
+    InvalidTransitionError,
+    ProviderUnavailableError,
+    QuoteNotValidError,
+)
 from app.services.geo import haversine_km
 from app.services.geocoding import GeocodingError
 from app.services.sms import SmsError
@@ -434,6 +440,12 @@ async def create_booking(args: QuoteArgs, ctx: ToolContext) -> dict[str, Any]:
             "provider_unavailable",
             "That provider just became unavailable. Apologise and offer the next best option.",
         ) from exc
+    except QuoteNotValidError as exc:
+        state.invalidate_quote()
+        raise ToolError(
+            "quote_expired" if exc.reason == "expired" else "quote_not_current",
+            "That quote can no longer be booked. Generate a fresh quote, tell the caller, and ask again.",
+        ) from exc
     if created:
         ctx.services.catalog.reserve(quote.provider_id)  # keep the in-memory matching view in step
         if ctx.services.events is not None:
@@ -461,11 +473,96 @@ async def create_booking(args: QuoteArgs, ctx: ToolContext) -> dict[str, Any]:
     }
 
 
+STATUS_WORDS = {
+    "CONFIRMED": "confirmed, waiting for the provider to accept",
+    "ASSIGNED": "accepted by the provider",
+    "EN_ROUTE": "on the way",
+    "ARRIVED": "arrived at the caller's location",
+    "IN_PROGRESS": "work in progress",
+    "COMPLETED": "completed",
+    "CANCELLED": "cancelled",
+    "FAILED": "could not be completed",
+}
+
+
+async def _authorized_booking(ctx: ToolContext) -> Booking:
+    """This call's booking, or the linked booking of a verified returning caller."""
+    state = ctx.state
+    if state.booking_reference:
+        booking = await ctx.services.bookings.get(state.booking_reference)
+        if booking is not None and booking.call_sid == state.call_sid:
+            return booking
+    if state.linked_booking_reference:
+        get_for_caller = getattr(ctx.services.bookings, "get_for_caller", None)
+        if get_for_caller is not None:
+            booking = await get_for_caller(state.linked_booking_reference, state.caller_key)
+            if booking is not None:
+                return booking
+    raise ToolError("no_booking", "There is no booking on this call.")
+
+
 async def get_booking_status(args: NoArgs, ctx: ToolContext) -> dict[str, Any]:
-    booking = await ctx.services.bookings.get(ctx.state.booking_reference)
-    if booking is None or booking.call_sid != ctx.state.call_sid:
-        raise ToolError("no_booking", "There is no booking on this call.")
-    return {"booking_reference": booking.reference, "status": booking.status, "eta_minutes": booking.eta_minutes}
+    booking = await _authorized_booking(ctx)
+    return {
+        "booking_reference": booking.reference,
+        "status": booking.status,
+        "status_meaning": STATUS_WORDS.get(booking.status, booking.status.lower()),
+        "provider": booking.provider_name,
+        "quoted_eta_minutes": booking.eta_minutes,
+    }
+
+
+MAX_LOOKUP_FAILURES = 3
+_REFERENCE_CHARS = re.compile(r"[^A-Z0-9]")
+
+
+class LookupArgs(ToolArgs):
+    reference: str = Field(
+        min_length=6, max_length=24, description="The booking reference the caller read out, e.g. RR-7KQ2MX."
+    )
+
+
+def normalise_reference(spoken: str) -> str | None:
+    compact = _REFERENCE_CHARS.sub("", spoken.upper())
+    if compact.startswith("RR") and len(compact) == 8:
+        compact = compact[2:]
+    if len(compact) != 6 or any(c not in REFERENCE_ALPHABET for c in compact):
+        return None
+    return "RR-" + compact
+
+
+async def lookup_booking(args: LookupArgs, ctx: ToolContext) -> dict[str, Any]:
+    state = ctx.state
+    if not state.caller_key:
+        return {
+            "found": False,
+            "reason": "caller_number_withheld",
+            "instruction": "This caller's number is withheld, so an earlier booking cannot be verified on this call. "
+            "Offer to help with a new request instead.",
+        }
+    if state.lookup_failures >= MAX_LOOKUP_FAILURES:
+        raise ToolError("too_many_attempts", "Too many unsuccessful lookups on this call. Offer a new request.")
+    reference = normalise_reference(args.reference)
+    get_for_caller = getattr(ctx.services.bookings, "get_for_caller", None)
+    booking = await get_for_caller(reference, state.caller_key) if reference and get_for_caller else None
+    if booking is None:
+        state.lookup_failures += 1
+        # The same answer whether the reference does not exist or belongs to another number.
+        return {
+            "found": False,
+            "reason": "not_found_for_this_number",
+            "instruction": "No booking with that reference was made from this phone number. Ask the caller to read "
+            "it again character by character, or offer a new request.",
+        }
+    state.linked_booking_reference = booking.reference
+    return {
+        "found": True,
+        "booking_reference": booking.reference,
+        "status": booking.status,
+        "status_meaning": STATUS_WORDS.get(booking.status, booking.status.lower()),
+        "provider": booking.provider_name,
+        "service": booking.service,
+    }
 
 
 class CancelArgs(ToolArgs):
@@ -474,12 +571,12 @@ class CancelArgs(ToolArgs):
 
 async def cancel_booking(args: CancelArgs, ctx: ToolContext) -> dict[str, Any]:
     state = ctx.state
-    booking = await ctx.services.bookings.get(state.booking_reference)
-    if booking is None or booking.call_sid != state.call_sid:
-        raise ToolError("no_booking", "There is no booking on this call to cancel.")
+    booking = await _authorized_booking(ctx)
     if booking.status == "CANCELLED":
         return {"booking_reference": booking.reference, "status": "CANCELLED", "already_cancelled": True}
-    said = ctx.caller_input.speech_since(booking.created_at)
+    # The caller must have asked to cancel on this call (after the booking, if it was made on this call).
+    since = booking.created_at if booking.call_sid == state.call_sid else 0.0
+    said = ctx.caller_input.speech_since(since)
     if not asks_to_cancel(said[-300:]):
         return {
             "performed": False,
@@ -487,14 +584,17 @@ async def cancel_booking(args: CancelArgs, ctx: ToolContext) -> dict[str, Any]:
             "reason": "caller_did_not_ask_to_cancel",
             "instruction": "Only cancel when the caller clearly asks to. Ask them to confirm they want to cancel.",
         }
+    note = args.reason or "caller asked to cancel"
     try:
-        await ctx.services.bookings.set_status(booking, "CANCELLED", actor="agent", note=args.reason)
+        if ctx.services.dispatch is not None:  # publishes booking.status and notifies listeners
+            await ctx.services.dispatch.change_status(booking.reference, "CANCELLED", actor="caller", note=note)
+        else:
+            await ctx.services.bookings.set_status(booking, "CANCELLED", actor="caller", note=note)
     except InvalidTransitionError as exc:
         raise ToolError("cannot_cancel", f"This booking can no longer be cancelled ({booking.status}).") from exc
     ctx.services.catalog.release(booking.provider_id)
-    state.booking_status = "CANCELLED"
-    if ctx.services.events is not None:
-        await ctx.services.events.publish("booking.cancelled", call_sid=state.call_sid, reference=booking.reference)
+    if booking.reference == state.booking_reference:
+        state.booking_status = "CANCELLED"
     return {"booking_reference": booking.reference, "status": "CANCELLED"}
 
 
@@ -778,18 +878,24 @@ def build_registry() -> ToolRegistry:
             ),
             ToolSpec(
                 "get_booking_status",
-                "Status of this call's booking.",
+                "Status of this call's booking, or of a returning caller's verified booking.",
                 NoArgs,
                 get_booking_status,
                 precondition=wf.has_booking,
             ),
             ToolSpec(
                 "cancel_booking",
-                "Cancel this call's booking when the caller clearly asks to.",
+                "Cancel this call's (or a verified returning caller's) booking when the caller clearly asks to.",
                 CancelArgs,
                 cancel_booking,
                 side_effect=True,
                 precondition=wf.has_booking,
+            ),
+            ToolSpec(
+                "lookup_booking",
+                "Find an earlier booking by the reference a returning caller reads out (same phone number only).",
+                LookupArgs,
+                lookup_booking,
             ),
             ToolSpec(
                 "send_sms_confirmation",

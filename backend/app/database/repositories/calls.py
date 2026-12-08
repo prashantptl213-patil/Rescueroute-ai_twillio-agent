@@ -38,7 +38,9 @@ async def archive_call(
 ) -> None:
     metrics = {k[2:]: v for k, v in lifecycle.items() if k.startswith("m_")}
     async with sessionmaker() as session, session.begin():
-        call_id = await upsert_call(session, call_sid, lifecycle.get("from_masked") or "anonymous")
+        call_id = await upsert_call(
+            session, call_sid, lifecycle.get("from_masked") or "anonymous", lifecycle.get("caller_key")
+        )
         await session.execute(
             pg_insert(m.Call)
             .values(call_sid=call_sid)

@@ -12,8 +12,8 @@
 | 5 | AI agent and tool execution | ✅ Complete (simulated call with real Gemini; real phone call pending) | 2026-12-08 |
 | 6 | PostgreSQL and Redis | ✅ Complete (simulated call with real Gemini stored in PostgreSQL) | 2026-12-08 |
 | 7 | Location intelligence and provider matching | ✅ Complete (live Nominatim/OSRM; GPS link not yet on a real phone) | 2026-12-08 |
-| 8 | Booking and dispatch management | ⏳ Next | |
-| 9 | SMS notifications and human handoff | Pending | |
+| 8 | Booking and dispatch management | ✅ Complete (simulated call → booking → simulated dispatch to COMPLETED) | 2026-12-08 |
+| 9 | SMS notifications and human handoff | ⏳ Next | |
 | 10 | Next.js live dashboard | Pending | |
 | 11 | Security, reliability and production hardening | Pending | |
 | 12 | Testing and evaluation | Pending | |
@@ -85,6 +85,13 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Backend `pytest` | 199 passed, 0 failed, 0 skipped (53 s) |
 | `location_check.py` (real Nominatim, OSRM, running backend) | 9 of 9: address, landmark, city/state, ZIP, invalid → no_match, out-of-area, OSRM routes (10 providers, 1 request, 1.3 s), fallback estimates, GPS link single-use |
 | `booking_sim.py` (real Gemini, container with OSRM) | 10 of 10; booking RR-VYC4XQ; provider search 1,232 ms |
+### Phase 8 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 207 passed, 0 failed, 0 skipped (56 s) |
+| Migration `45ff79d6de32` | Applied by the container at start-up |
+| `booking_sim.py` + `dispatch_check.py` (real Gemini, container) | 10 of 10 + 4 of 4: RR-HTYDGK CONFIRMED → ASSIGNED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED by the simulator; operator API refuses requests without the token; completed booking cannot be cancelled (409) |
+| Incident | The first version of `dispatch_check.py` cancelled the still-active booking RR-CSNH6E with its "cancel after completion" probe. The script was fixed to probe only COMPLETED bookings. |
 
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
@@ -150,6 +157,11 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Out-of-area places never offered for confirmation | The agent cannot book a simulated provider for a place outside the demo region. |
 | GPS link: random single-use token bound to the call, strict-CSP page, consent checked from the caller's words | A phone call has no GPS. The link shares a position only when the caller taps Share and the browser grants permission. |
 | Caller's full number read from Twilio's call record when texting | The full number is never stored by RescueRoute. |
+| Quote revalidated inside the booking transaction under a row lock (same call, OPEN, not expired) | The model's copy of a quote cannot outlive the database's; concurrent duplicates waiting on the lock return the winner's booking. |
+| Dispatch through one `DispatchService` (transition check, history, audit, event, listeners) | Agent, operator API and simulator all change status the same way; notifications plug in as listeners and can never undo a change. |
+| Simulator under a Redis lease | Only one replica advances bookings. |
+| Returning callers verified by an HMAC of the phone number (`caller_key`) | A booking can be checked or cancelled only from the number that made it; the number itself is never stored; three failed lookups per call. |
+| Operator API with bearer `DASHBOARD_TOKEN`, constant-time compare, 503 when unset | Never open by default; cancellation needs a reason for the audit trail. |
 | Nominatim with 1 request/s, identifying User-Agent, cache, `countrycodes`, viewbox bias | Usage policy of the public server; results sorted by distance to the service region. |
 | Synthetic providers generated deterministically around a configurable region | Reproducible demos; every provider name carries "(simulated)". |
 | `tzdata` pinned | Windows and slim images have no IANA time zone database for provider opening hours. |

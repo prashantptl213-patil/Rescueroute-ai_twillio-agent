@@ -122,6 +122,9 @@ class Confirmation(BaseModel):
 class CallState(BaseModel):
     call_sid: str
     caller: str = "anonymous"  # masked phone number, never the full number
+    caller_key: str | None = None  # keyed hash of the number (returning-caller checks); None if withheld
+    # Failed booking-reference lookups on this call (guessing references is limited).
+    lookup_failures: int = 0
     stage: WorkflowStage = WorkflowStage.SAFETY
     safety: SafetyStatus = SafetyStatus.UNKNOWN
     safety_notes: str | None = None
@@ -138,6 +141,8 @@ class CallState(BaseModel):
     booking_reference: str | None = None
     booking_status: str | None = None
     booking_created_at: float | None = None
+    # A booking from an earlier call, found by reference and verified to belong to this phone number.
+    linked_booking_reference: str | None = None
     sms_consent: bool = False
     handoff_requested: bool = False
     updated_at: float = Field(default_factory=time.time)
@@ -174,11 +179,11 @@ class CallStateStore:
         self._redis = redis
         self._ttl = ttl_seconds
 
-    async def load(self, call_sid: str, *, caller: str = "anonymous") -> CallState:
+    async def load(self, call_sid: str, *, caller: str = "anonymous", caller_key: str | None = None) -> CallState:
         raw = await self._redis.get(state_key(call_sid))
         if raw:
             return CallState.model_validate_json(raw)
-        return CallState(call_sid=call_sid, caller=caller)
+        return CallState(call_sid=call_sid, caller=caller, caller_key=caller_key)
 
     async def save(self, state: CallState) -> None:
         state.updated_at = time.time()

@@ -53,6 +53,8 @@ SPEC_TOOLS = {
     # Phase 7: consented GPS location sharing
     "send_location_link",
     "check_shared_location",
+    # Phase 8: returning callers
+    "lookup_booking",
 }
 
 

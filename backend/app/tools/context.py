@@ -11,6 +11,7 @@ from app.agent.state import CallState
 from app.config import Settings
 from app.events.publisher import EventPublisher
 from app.services.bookings import BookingStore
+from app.services.dispatch import DispatchService
 from app.services.geocoding import Geocoder
 from app.services.location_link import LocationLinks
 from app.services.matching import ProviderMatcher, RankingWeights
@@ -34,6 +35,7 @@ class ToolServices:
         default_factory=lambda: RankingWeights.normalised(eta=0.40, distance=0.25, rating=0.20, affordability=0.15)
     )
     routing_candidates: int = 10
+    dispatch: DispatchService | None = None  # status changes with events and notifications
 
     @property
     def matcher(self) -> ProviderMatcher:

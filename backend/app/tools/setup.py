@@ -15,6 +15,7 @@ from app.database.connection import Database
 from app.database.repositories.providers import load_providers, seed_providers
 from app.events.publisher import EventPublisher
 from app.services.bookings import BookingStore, PgBookingStore
+from app.services.dispatch import DispatchService
 from app.services.geocoding import Geocoder, NominatimGeocoder
 from app.services.location_link import LocationLinks
 from app.services.matching import RankingWeights
@@ -92,11 +93,14 @@ async def build_agent_tools(
     refresh: bool = True,
 ) -> AgentTools:
     catalog = await load_catalog(settings, redis, database)
+    events = EventPublisher(redis)
+    bookings = bookings or PgBookingStore(database.sessionmaker)
     services = ToolServices(
         geocoder=geocoder or NominatimGeocoder(settings),
         catalog=catalog,
-        bookings=bookings or PgBookingStore(database.sessionmaker),
-        events=EventPublisher(redis),
+        bookings=bookings,
+        events=events,
+        dispatch=DispatchService(bookings, events) if isinstance(bookings, PgBookingStore) else None,
         router=router or OsrmRouter(settings),
         links=LocationLinks(
             redis, link_ttl_seconds=settings.location_link_ttl_seconds, session_ttl_seconds=settings.session_ttl_seconds

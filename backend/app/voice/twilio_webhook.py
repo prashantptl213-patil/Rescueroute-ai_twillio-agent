@@ -24,7 +24,7 @@ from app.dependencies import get_call_registry, get_redis, settings_dependency
 from app.memory.rate_limit import RateLimiter
 from app.schemas.twilio import StatusCallback, VoiceWebhook
 from app.utils.logging import get_logger
-from app.utils.privacy import mask_phone
+from app.utils.privacy import caller_key, mask_phone
 from app.voice.call_lifecycle import CallLifecycleStore
 from app.voice.session_manager import CallSessionRegistry
 from app.voice.twilio_signature import TwilioForm
@@ -75,6 +75,9 @@ async def incoming_call(
 
     try:
         await calls.record_incoming(call)
+        key = caller_key(call.from_number, settings.identity_pepper)
+        if key:
+            await calls.set_fields(call.call_sid, caller_key=key)
     except Exception as exc:  # noqa: BLE001 - tracking must never block answering the call
         log.error("call.lifecycle.store_failed", error_type=type(exc).__name__)
 
@@ -100,13 +103,12 @@ async def incoming_call(
 
 
 async def _within_rate_limit(redis: Redis, settings: Settings, number: str) -> bool:
-    secret = settings.twilio_auth_token.get_secret_value() if settings.twilio_auth_token else "rescueroute-dev"
     limiter = RateLimiter(
         redis,
         prefix="caller",
         limit=settings.caller_rate_limit,
         window_seconds=settings.caller_rate_window_seconds,
-        pepper=secret.encode(),
+        pepper=settings.identity_pepper,
     )
     try:
         return await limiter.hit(number)

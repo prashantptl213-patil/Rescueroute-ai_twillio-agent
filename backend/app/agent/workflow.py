@@ -126,7 +126,9 @@ def not_booked(state: CallState) -> str | None:
 
 
 def has_booking(state: CallState) -> str | None:
-    return None if state.booking_reference else "There is no booking on this call."
+    if state.booking_reference or state.linked_booking_reference:
+        return None
+    return "There is no booking on this call. A returning caller can give their booking reference."
 
 
 PROVIDER_SEARCH = _all(not_in_emergency, safety_checked, has_service, has_location)

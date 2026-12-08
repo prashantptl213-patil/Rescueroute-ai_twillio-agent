@@ -25,7 +25,7 @@ from app.agent.state import CallState, Confirmation, Quote
 from app.database import models as m
 
 # No 0/O, 1/I/L: references are read aloud and typed from SMS.
-_REFERENCE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+REFERENCE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 # Statuses that still hold a provider slot.
 ACTIVE_STATUSES = ("CONFIRMED", "ASSIGNED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS")
 # Allowed transitions (Phase 8 drives the dispatch lifecycle through these).
@@ -44,7 +44,7 @@ TRANSITIONS: dict[str, set[str]] = {
 
 
 def new_reference() -> str:
-    return "RR-" + "".join(secrets.choice(_REFERENCE_ALPHABET) for _ in range(6))
+    return "RR-" + "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(6))
 
 
 class ProviderUnavailableError(Exception):
@@ -53,6 +53,14 @@ class ProviderUnavailableError(Exception):
 
 class InvalidTransitionError(Exception):
     pass
+
+
+class QuoteNotValidError(Exception):
+    """The quote cannot be booked: it expired, was superseded, or belongs to another call."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass
@@ -98,11 +106,14 @@ def _to_dto(row: m.Booking, call_sid: str, quote_code: str, provider: m.Provider
     )
 
 
-async def upsert_call(session: AsyncSession, call_sid: str, caller_masked: str) -> Any:
+async def upsert_call(session: AsyncSession, call_sid: str, caller_masked: str, caller_key: str | None = None) -> Any:
+    updates: dict[str, Any] = {"updated_at": datetime.now(UTC)}
+    if caller_key:
+        updates["caller_key"] = caller_key
     stmt = (
         pg_insert(m.Call)
-        .values(call_sid=call_sid, caller_masked=caller_masked)
-        .on_conflict_do_update(index_elements=[m.Call.call_sid], set_={"updated_at": datetime.now(UTC)})
+        .values(call_sid=call_sid, caller_masked=caller_masked, caller_key=caller_key)
+        .on_conflict_do_update(index_elements=[m.Call.call_sid], set_=updates)
         .returning(m.Call.id)
     )
     return (await session.execute(stmt)).scalar_one()
@@ -141,7 +152,7 @@ class PgBookingStore:
     async def save_quote(self, state: CallState, quote: Quote) -> None:
         """Record a generated quote (status OPEN); earlier open quotes of the call are superseded."""
         async with self._sessions() as session, session.begin():
-            call_id = await upsert_call(session, state.call_sid, state.caller)
+            call_id = await upsert_call(session, state.call_sid, state.caller, state.caller_key)
             request_id = await upsert_service_request(session, call_id, state)
             provider_id = await session.scalar(select(m.Provider.id).where(m.Provider.code == quote.provider_id))
             if provider_id is None:
@@ -173,12 +184,22 @@ class PgBookingStore:
             return existing, False
         try:
             async with self._sessions() as session, session.begin():
-                call_id = await upsert_call(session, state.call_sid, state.caller)
+                call_id = await upsert_call(session, state.call_sid, state.caller, state.caller_key)
                 request_id = await upsert_service_request(session, call_id, state)
                 quote_row = await session.scalar(
                     select(m.ServiceQuote).where(m.ServiceQuote.code == quote.quote_id).with_for_update()
                 )
+                if quote_row is not None:
+                    # Revalidate inside the transaction (row locked): same call, still open, not expired.
+                    if quote_row.service_request_id != request_id:
+                        raise QuoteNotValidError("other_call")
+                    if quote_row.status != "OPEN":
+                        raise QuoteNotValidError(quote_row.status.lower())
+                    if quote_row.expires_at <= datetime.now(UTC):
+                        raise QuoteNotValidError("expired")
                 if quote_row is None:  # quote saved by an older process or lost: record it now
+                    if quote.expired():
+                        raise QuoteNotValidError("expired")
                     await session.flush()
                     provider_id = await session.scalar(
                         select(m.Provider.id).where(m.Provider.code == quote.provider_id)
@@ -205,6 +226,13 @@ class PgBookingStore:
                         m.Provider.id == quote_row.provider_id,
                         m.Provider.is_available.is_(True),
                         m.Provider.current_active_jobs < m.Provider.max_active_jobs,
+                        # Recheck the provider still offers this service.
+                        select(m.ProviderService.id)
+                        .where(
+                            m.ProviderService.provider_id == m.Provider.id,
+                            m.ProviderService.category == quote.service.value,
+                        )
+                        .exists(),
                     )
                     .values(current_active_jobs=m.Provider.current_active_jobs + 1)
                     .returning(m.Provider.id)
@@ -244,10 +272,13 @@ class PgBookingStore:
                         details={"call_sid": state.call_sid, "quote": quote.quote_id, "method": confirmation.method},
                     )
                 )
-        except IntegrityError:
-            # A concurrent request booked this quote first: return that booking.
+        except (IntegrityError, QuoteNotValidError) as exc:
+            if isinstance(exc, QuoteNotValidError) and exc.reason != "accepted":
+                raise
+            # A concurrent request booked this quote first (it waited on the quote's row lock, or hit the
+            # unique constraints): return that booking.
             existing = await self._by_idempotency_key(idempotency_key) or await self._by_quote(quote.quote_id)
-            if existing is None:
+            if existing is None or existing.call_sid != state.call_sid:
                 raise
             return existing, False
         created = await self.get(booking.reference)
@@ -293,6 +324,7 @@ class PgBookingStore:
                 raise InvalidTransitionError(f"{row.status} -> {status}")
             previous = row.status
             row.status = status
+            row.status_changed_at = datetime.now(UTC)
             if status == "CANCELLED":
                 row.cancelled_at = datetime.now(UTC)
                 row.cancel_reason = note
@@ -320,3 +352,27 @@ class PgBookingStore:
         updated = await self.get(booking.reference)
         assert updated is not None  # noqa: S101
         return updated
+
+    async def get_for_caller(self, reference: str, caller_key: str | None) -> Booking | None:
+        """The booking only if it was made from the same phone number (keyed hash), else None."""
+        if not caller_key:
+            return None
+        async with self._sessions() as session:
+            owner = await session.scalar(
+                select(m.Call.caller_key)
+                .join(m.Booking, m.Booking.call_id == m.Call.id)
+                .where(m.Booking.reference == reference)
+            )
+        if owner is None or not secrets.compare_digest(owner, caller_key):
+            return None
+        return await self.get(reference)
+
+    async def expire_quotes(self) -> int:
+        """Mark open quotes past their expiry as EXPIRED; returns how many."""
+        async with self._sessions() as session, session.begin():
+            result = await session.execute(
+                update(m.ServiceQuote)
+                .where(m.ServiceQuote.status == "OPEN", m.ServiceQuote.expires_at < datetime.now(UTC))
+                .values(status="EXPIRED")
+            )
+        return result.rowcount or 0

@@ -180,6 +180,8 @@ class Call(UpdatedMixin, Base):
     id: Mapped[uuid.UUID] = _uuid()
     call_sid: Mapped[str] = mapped_column(String(34), unique=True)
     caller_masked: Mapped[str] = mapped_column(String(32), default="anonymous")
+    # Keyed hash of the caller's number: lets a returning caller prove a booking is theirs, without storing it.
+    caller_key: Mapped[str | None] = mapped_column(String(64), index=True)
     direction: Mapped[str | None] = mapped_column(String(32))
     status: Mapped[str | None] = mapped_column(String(32))
     workflow_stage: Mapped[str | None] = mapped_column(String(32))
@@ -280,6 +282,7 @@ class Booking(UpdatedMixin, Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cancel_reason: Mapped[str | None] = mapped_column(String(200))
     simulated: Mapped[bool] = mapped_column(Boolean, default=True)
+    status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     history: Mapped[list[BookingStatusHistory]] = relationship(
         back_populates="booking", cascade="all, delete-orphan", order_by="BookingStatusHistory.created_at"
