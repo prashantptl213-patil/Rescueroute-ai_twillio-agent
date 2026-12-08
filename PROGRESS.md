@@ -8,8 +8,8 @@
 | 1 | Twilio incoming telephone call | 🟡 Code and mock tests complete; real call pending | 2026-12-08 (mocks) |
 | 2 | Standalone Gemini Live API | ✅ Complete (live API verified; human mic conversation pending) | 2026-12-08 |
 | 3 | Twilio bidirectional audio bridge | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
-| 4 | Real-time interruptions and turn-taking | ⏳ Next | |
-| 5 | AI agent and tool execution | Pending | |
+| 4 | Real-time interruptions and turn-taking | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
+| 5 | AI agent and tool execution | ⏳ Next | |
 | 6 | PostgreSQL and Redis | Pending | |
 | 7 | Location intelligence and provider matching | Pending | |
 | 8 | Booking and dispatch management | Pending | |
@@ -54,9 +54,21 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Twilio simulator `interrupt` | `clear` sent 454 ms after barge-in; agent switched to the new request |
 | Real phone call | Not yet performed |
 
+### Phase 4 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 138 passed, 0 failed, 0 skipped (24 s) |
+| `turn_sim.py playback_barge_in --jitter-buffer 1.0` (real Gemini) | 4 of 4 passed; Gemini had finished, 1.0 s still queued; `clear` 500 ms after the barge-in began, 0.5 s of stale audio discarded |
+| `turn_sim.py interrupt` (barge-in while generating) | 3 of 3 passed; `clear` 453 ms after the barge-in began. A real `GoAway` (300 s left) arrived during this run; the session resumed and the call continued |
+| `turn_sim.py silence` | 3 of 3 passed; check-ins at 11.6 s and 27.1 s, goodbye at 43.8 s, stream closed at 49.1 s, `end_reason=inactivity` |
+| Phase 3 `conversation` regression | 5 of 5 passed; median latency 1,833 ms |
+| Real phone call | Not yet performed |
+
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
 - Phase 1: no real phone call has reached the backend yet (only signed mock requests).
+- Output transcription can be cut short at the end of a turn (seen once: greeting transcript ended "…Are you in"). The audio itself is complete; transcripts are for the dashboard only.
+- The barge-in path that only marks can catch ("Gemini finished, caller still hearing") is exercised in simulation with an assumed 1 s extra phone-path buffer; the real buffer size is unmeasured until a real call.
 - `/health/ready` is public and lists missing configuration variable names. Revisit in Phase 11.
 
 ## Implementation decisions
@@ -87,6 +99,13 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Only one task writes to the Twilio WebSocket | Frames and `clear` can never interleave. |
 | A call that ends while the caller is still on the line is redirected (REST) to spoken TwiML | The caller always hears why the call ended, never silence. |
 | `127.0.0.1` instead of `localhost` for local PostgreSQL/Redis | On Windows `localhost` tries IPv6 first; each connection waited 2,064 ms vs 12 ms. The test suite went from 78 s to 16 s. |
+| Barge-in from Gemini's `voice_activity` start, not only `Interrupted` | Measured: gemini-4-live streams ~1.2 s ahead of playback and holds `turn_complete` until that audio would have played, so it reports `Interrupted` for most barge-ins. Extra buffering on the phone path is invisible to it; marks show what the caller is still hearing, and `SpeechStarted` while marks are pending triggers `clear`. |
+| Outbound messages tagged with a generation number | Audio a task was already queuing when the caller barged in is dropped by the writer instead of playing after `clear`. |
+| After our own barge-in mid-generation, Gemini audio is muted until `Interrupted`/`TurnComplete` | Gemini's own interruption arrives slightly later; audio generated in between must not play. |
+| Not inferring barge-in from input transcripts | Caller transcripts can arrive after the agent has started answering, which would wrongly cut off the answer. |
+| Voice activity detection left at Gemini defaults | Measured: 500 ms silence (high or low end sensitivity) cut the caller off mid-sentence; 700 ms gave 1,688 ms vs 1,875 ms. Tunable via `GEMINI_VAD_*`. |
+| Gemini session supervisor with resumption | Twilio reader/writer outlive Gemini connections; on `GoAway` the bridge reconnects with the latest handle when nobody is talking or right after the agent's turn (the ~1.2 s of buffered answer covers the ~1.2 s reconnect), and a timer guarantees it before the deadline. Up to 3 resumptions per call. |
+| Silence policy counts from the end of *playback* | Measured with marks, so a long answer is not mistaken for caller silence. A goodbye ends the call only after the caller has heard it; speaking cancels it. |
 | System fonts in the frontend instead of `next/font/google` | Docker builds need no network access to Google Fonts. |
 | Next.js 16 `output: "standalone"` | Small runtime image that runs as the unprivileged `node` user. |
 

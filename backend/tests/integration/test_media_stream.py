@@ -115,6 +115,16 @@ def receive_n(ws, count: int) -> list[dict]:
     return [json.loads(ws.receive_text()) for _ in range(count)]
 
 
+def receive_media(ws, count: int) -> list[dict]:
+    """The next ``count`` media messages, skipping playback marks."""
+    media: list[dict] = []
+    while len(media) < count:
+        message = json.loads(ws.receive_text())
+        if message["event"] != "mark":
+            media.append(message)
+    return media
+
+
 def stop_message() -> str:
     return json.dumps({"event": "stop", "sequenceNumber": "99", "stop": {"accountSid": TEST_ACCOUNT_SID}})
 
@@ -133,14 +143,14 @@ def test_full_call_greeting_conversation_and_hangup() -> None:
                 ws.send_text(message)
 
             # Greeting: 0.2 s of agent audio = 10 Twilio frames of 160 μ-law bytes.
-            greeting = receive_n(ws, 10)
+            greeting = receive_media(ws, 10)
             assert all(m["event"] == "media" and m["streamSid"] == "MZ" + "0" * 32 for m in greeting)
             assert all(len(base64.b64decode(m["media"]["payload"])) == 160 for m in greeting)
 
             # Caller speaks 300 ms; the fake replies after 200 ms with 0.3 s (15 frames).
             for _ in range(15):
                 ws.send_text(media_message(speech_frame()))
-            reply = receive_n(ws, 15)
+            reply = receive_media(ws, 15)
             assert all(m["event"] == "media" for m in reply)
             ws.send_text(stop_message())
 
@@ -301,7 +311,8 @@ def test_malformed_messages_are_ignored_then_stream_closed() -> None:
         with client.websocket_connect("/ws/media", headers=ws_headers()) as ws:
             for message in start_messages(call_sid, token):
                 ws.send_text(message)
-            receive_n(ws, 10)  # greeting
+            receive_media(ws, 10)  # greeting
+            assert json.loads(ws.receive_text())["event"] == "mark"  # end of the greeting
             ws.send_text("not json")
             ws.send_text(json.dumps({"event": "media", "media": {"payload": "%%%"}}))
             ws.send_text(media_message(speech_frame()))  # still accepted afterwards

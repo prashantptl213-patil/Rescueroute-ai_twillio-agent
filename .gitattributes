@@ -1,0 +1,8 @@
+# Normalise line endings in the repository; check out scripts with the endings their shells need.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.wav binary

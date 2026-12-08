@@ -34,6 +34,7 @@ python -m scripts.check_env   # prints variable names only, never values
 | `GOOGLE_API_KEY` | [Google AI Studio → Get API key](https://aistudio.google.com/apikey) | Server-side only. Never put it in a `NEXT_PUBLIC_` variable. |
 | `GEMINI_LIVE_MODEL` | [Gemini models page](https://aistudio.google.com/docs/models) | Default `gemini-4-live` (checked 2026-12-08: the stable Live model with native audio, recommended by Google over `gemini-3.8-live`). Model IDs change; check the page before a demo. |
 | `GEMINI_VOICE` | [Live API capabilities](https://aistudio.google.com/docs/live-api/capabilities) | Default `Kore`. List all voices with `client.voices.list(type_=["prebuilt"])`. |
+| `GEMINI_VAD_SILENCE_MS`, `GEMINI_VAD_END_SENSITIVITY` | You choose | Empty by default (Gemini's own voice activity detection). Measured: 500 ms with either sensitivity made the agent talk at ordinary pauses; 700 ms saved about 190 ms of latency. |
 | `TWILIO_ACCOUNT_SID` | [Twilio Console](https://console.twilio.com) home page, "Account Info" | Starts with `AC`, 34 characters. |
 | `TWILIO_AUTH_TOKEN` | Twilio Console, "Account Info" (click to reveal) | Used to verify that webhooks really come from Twilio. Treat it as a password. |
 | `TWILIO_PHONE_NUMBER` | Twilio Console → Phone Numbers → Manage → Active numbers | E.164 format, for example `+15551234567`. |
@@ -53,6 +54,8 @@ python -m scripts.check_env   # prints variable names only, never values
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |
 | `MAX_CALL_DURATION_SECONDS` | `600` | Hard limit per call (30 to 3600). It also limits cost. |
+| `CALL_WRAP_UP_SECONDS` | `45` | The agent is asked to summarise and say goodbye this long before the time limit. |
+| `INACTIVITY_PROMPT_SECONDS`, `INACTIVITY_MAX_PROMPTS` | `12`, `2` | When neither side speaks for this long the agent checks in; after this many check-ins it says goodbye and the call ends. |
 | `SESSION_TTL_SECONDS` | `3600` | How long Redis keeps call session state. |
 | `NEXT_PUBLIC_API_BASE_URL` | Backend URL as seen by the browser | Inlined into the JavaScript bundle **at build time**. Never put secrets here. |
 

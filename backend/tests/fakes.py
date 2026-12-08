@@ -7,6 +7,11 @@ Behaviour, per session:
   ``reply_seconds`` of audio and ``TurnComplete``.
 * ``script`` may replace the automatic behaviour with explicit events to emit
   after the opening prompt (used for interruption tests).
+* ``on_caller_audio`` events are emitted once, when the first caller audio
+  arrives (used to simulate Gemini's voice activity detection).
+* ``handle`` is sent as a session-resumption handle after the greeting;
+  ``close_first_after_greeting`` / ``go_away_after_greeting`` then make the
+  first session end, so the bridge has to resume on a second one.
 
 Queues are created inside ``__aenter__`` so they belong to the server's event loop.
 """
@@ -22,9 +27,11 @@ import numpy as np
 from app.voice.gemini_live import (
     AudioOut,
     GeminiLiveError,
+    GoAway,
     InputTranscript,
     LiveEvent,
     OutputTranscript,
+    ResumptionHandle,
     TurnComplete,
 )
 
@@ -44,6 +51,10 @@ class FakeLiveFactory:
     script: list[LiveEvent] | None = None
     connect_error: Exception | None = None
     close_after_greeting: bool = False
+    on_caller_audio: list[LiveEvent] | None = None
+    handle: str | None = None
+    close_first_after_greeting: bool = False
+    go_away_after_greeting: float | None = None
     sessions: list[FakeLiveSession] = field(default_factory=list)
 
     def __call__(self, config: object) -> FakeLiveSession:
@@ -90,12 +101,21 @@ class FakeLiveSession:
                 await self._events.put(event)
             return
         await self._emit_turn(self.factory.greeting_seconds, "Hello, this is RescueRoute.")
-        if self.factory.close_after_greeting:
+        first = self is self.factory.sessions[0]
+        if self.factory.handle is not None:
+            await self._events.put(ResumptionHandle(self.factory.handle))
+        if first and self.factory.go_away_after_greeting is not None:
+            await self._events.put(GoAway(self.factory.go_away_after_greeting))
+        if self.factory.close_after_greeting or (first and self.factory.close_first_after_greeting):
             await self._events.put(None)
 
     async def send_audio(self, pcm16k: bytes) -> None:
         if self.factory.connect_error:
             raise GeminiLiveError("not connected")
+        assert self._events is not None
+        if not self.audio_received and self.factory.on_caller_audio:
+            for event in self.factory.on_caller_audio:
+                await self._events.put(event)
         self.audio_received += pcm16k
         self._since_reply += len(pcm16k)
         if self.factory.script is None and self._since_reply >= self.factory.respond_after_bytes:

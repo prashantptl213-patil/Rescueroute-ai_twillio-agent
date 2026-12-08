@@ -20,6 +20,8 @@ from app.voice.gemini_live import (
     Interrupted,
     OutputTranscript,
     ResumptionHandle,
+    SpeechEnded,
+    SpeechStarted,
     ToolCallCancelled,
     ToolCallRequest,
     TurnComplete,
@@ -90,6 +92,38 @@ def test_non_resumable_update_is_ignored() -> None:
 
 
 # --------------------------------------------------------------------------- config and instructions
+
+
+def test_translate_voice_activity() -> None:
+    def activity(kind: types.VoiceActivityType) -> types.LiveServerMessage:
+        return types.LiveServerMessage(voice_activity=types.VoiceActivity(voice_activity_type=kind))
+
+    assert translate(activity(types.VoiceActivityType.ACTIVITY_START)) == [SpeechStarted()]
+    assert translate(activity(types.VoiceActivityType.ACTIVITY_END)) == [SpeechEnded()]
+    assert translate(types.LiveServerMessage(voice_activity=types.VoiceActivity())) == []
+
+
+def test_vad_defaults_are_left_to_gemini() -> None:
+    config = build_live_config(make_settings(), system_instruction="x")
+    assert config.realtime_input_config is None
+
+
+def test_vad_tuning_is_passed_through() -> None:
+    settings = make_settings(gemini_vad_silence_ms=700, gemini_vad_end_sensitivity="low")
+    detection = build_live_config(settings, system_instruction="x").realtime_input_config.automatic_activity_detection
+    assert detection.silence_duration_ms == 700
+    assert detection.end_of_speech_sensitivity == types.EndSensitivity.END_SENSITIVITY_LOW
+    only_silence = make_settings(gemini_vad_silence_ms=700)
+    detection = build_live_config(only_silence, system_instruction="x").realtime_input_config
+    assert detection.automatic_activity_detection.end_of_speech_sensitivity is None
+
+
+def test_vad_settings_validated() -> None:
+    with pytest.raises(ValueError):
+        make_settings(gemini_vad_silence_ms=50)
+    with pytest.raises(ValueError):
+        make_settings(gemini_vad_end_sensitivity="medium")
+    assert make_settings(gemini_vad_silence_ms="", gemini_vad_end_sensitivity="").gemini_vad_silence_ms is None
 
 
 def test_live_config_uses_audio_voice_transcription_and_compression() -> None:
@@ -214,3 +248,26 @@ async def test_send_without_session_raises() -> None:
     live = GeminiLiveSession(FakeClient(FakeSDKSession([])), "m", types.LiveConnectConfig())
     with pytest.raises(GeminiLiveError, match="not open"):
         await live.send_audio(b"")
+
+
+class DroppingSDKSession(FakeSDKSession):
+    async def send_realtime_input(self, **kwargs) -> None:
+        from websockets.exceptions import ConnectionClosedError
+
+        raise ConnectionClosedError(None, None)
+
+    async def receive(self):
+        from websockets.exceptions import ConnectionClosedError
+
+        raise ConnectionClosedError(None, None)
+        yield  # pragma: no cover - makes this an async generator
+
+
+async def test_dropped_connection_becomes_live_error() -> None:
+    async with GeminiLiveSession(FakeClient(DroppingSDKSession([])), "m", types.LiveConnectConfig()) as live:
+        with pytest.raises(GeminiLiveError, match="connection lost"):
+            await live.send_audio(b"\x00\x00")
+        with pytest.raises(GeminiLiveError, match="connection lost"):
+            await live.send_text("hi")
+        with pytest.raises(GeminiLiveError, match="connection lost"):
+            [event async for event in live.events()]

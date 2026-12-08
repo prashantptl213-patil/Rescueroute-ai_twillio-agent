@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     google_api_key: SecretStr | None = None
     gemini_live_model: str = "gemini-4-live"
     gemini_voice: str = "Kore"
+    # Voice activity detection tuning (unset = Gemini defaults; see gemini_live.py).
+    gemini_vad_silence_ms: int | None = Field(default=None, ge=100, le=3000)
+    gemini_vad_end_sensitivity: Literal["high", "low"] | None = None
 
     # --- Twilio ------------------------------------------------------------
     twilio_account_sid: str | None = None
@@ -88,6 +91,12 @@ class Settings(BaseSettings):
     max_call_duration_seconds: int = Field(default=600, ge=30, le=3600)
     # Calls beyond this are answered with a "lines busy" message (per backend process).
     max_concurrent_calls: int = Field(default=10, ge=1, le=500)
+    # Seconds before the end of MAX_CALL_DURATION_SECONDS when the agent is asked to wrap up.
+    call_wrap_up_seconds: int = Field(default=45, ge=10, le=300)
+    # Silence handling: after this many seconds with neither party speaking the
+    # agent checks in; after INACTIVITY_MAX_PROMPTS check-ins it says goodbye.
+    inactivity_prompt_seconds: int = Field(default=12, ge=5, le=120)
+    inactivity_max_prompts: int = Field(default=2, ge=1, le=5)
     session_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
 
     # ------------------------------------------------------------------ validators
@@ -105,6 +114,8 @@ class Settings(BaseSettings):
         "public_base_url",
         "dashboard_token",
         "human_handoff_number",
+        "gemini_vad_silence_ms",
+        "gemini_vad_end_sensitivity",
         mode="before",
     )
     @classmethod
