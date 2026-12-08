@@ -1,0 +1,30 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: rescue
+      POSTGRES_PASSWORD: rescue
+      POSTGRES_DB: rescue
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL','pg_isready -U rescue']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+  backend:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rescue:rescue@postgres:5432/rescue
+      REDIS_URL: redis://redis:6379/0
+    ports: ['8000:8000']
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+  frontend:
+    build: ./frontend
+    ports: ['3000:3000']
+volumes:
+  pgdata:

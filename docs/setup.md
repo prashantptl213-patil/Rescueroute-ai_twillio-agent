@@ -1,0 +1,157 @@
+# Setup guide
+
+This guide gets a development machine from nothing to a running RescueRoute AI stack, and explains every configuration value.
+
+## 1. Prerequisites
+
+| Tool | Tested version | Needed for |
+|---|---|---|
+| Python | 3.12.10 | Backend (3.13+ is not supported yet) |
+| Node.js | 22 LTS or newer (tested on 26.12.1) | Frontend |
+| Docker Desktop / Engine | 29.8 with Compose v5.5 | PostgreSQL, Redis, full stack |
+| ngrok | 3.39 | Public HTTPS/WSS tunnel for Twilio |
+
+## 2. Configure the environment
+
+```bash
+cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
+```
+
+Then fill in the values below. The backend validates everything at startup and refuses to start with malformed values. To check your file without starting the server:
+
+```bash
+cd backend
+python -m scripts.check_env   # prints variable names only, never values
+```
+
+### Where each variable comes from
+
+| Variable | Source | Notes |
+|---|---|---|
+| `APP_ENV` | You choose | `development`, `test`, `staging`, `production`. In `staging`/`production`, startup fails unless Twilio, Gemini, `PUBLIC_BASE_URL` (https) and `DASHBOARD_TOKEN` are set. |
+| `APP_HOST`, `APP_PORT` | You choose | `0.0.0.0:8000` by default. |
+| `LOG_LEVEL` | You choose | `DEBUG`, `INFO`, `WARNING`, `ERROR`. Development prints readable lines; other environments print JSON. |
+| `GOOGLE_API_KEY` | [Google AI Studio → Get API key](https://aistudio.google.com/apikey) | Server-side only. Never put it in a `NEXT_PUBLIC_` variable. |
+| `GEMINI_LIVE_MODEL` | [Gemini models page](https://aistudio.google.com/docs/models) | Default `gemini-4-live` (checked 2026-12-08: the stable Live model with native audio, recommended by Google over `gemini-3.8-live`). Model IDs change; check the page before a demo. |
+| `GEMINI_VOICE` | [Live API capabilities](https://aistudio.google.com/docs/live-api/capabilities) | Default `Kore`. List all voices with `client.voices.list(type_=["prebuilt"])`. |
+| `TWILIO_ACCOUNT_SID` | [Twilio Console](https://console.twilio.com) home page, "Account Info" | Starts with `AC`, 34 characters. |
+| `TWILIO_AUTH_TOKEN` | Twilio Console, "Account Info" (click to reveal) | Used to verify that webhooks really come from Twilio. Treat it as a password. |
+| `TWILIO_PHONE_NUMBER` | Twilio Console → Phone Numbers → Manage → Active numbers | E.164 format, for example `+15551234567`. |
+| `TWILIO_WEBHOOK_SHARED_KEY` | Twilio Console → Webhook Signature Settings | Only if your account signs webhooks with HMAC-SHA256. Without it, Twilio signs with the Auth Token. |
+| `VOICE_PIPELINE` | You choose | `greeting` (Phase 1): answer, speak the disclosure and safety notice, hang up. Phase 3 adds `media_stream`. |
+| `PUBLIC_BASE_URL` | Your tunnel or host (section 4) | HTTPS origin only: no path, no trailing slash. Leading and trailing spaces are stripped. |
+| `DASHBOARD_TOKEN` | You generate it (section 3) | At least 32 characters. Protects the dashboard API. |
+| `FRONTEND_ORIGIN` | Where the dashboard runs | Allowed CORS origin. Separate several with commas. |
+| `POSTGRES_PASSWORD` | You choose | Used by `docker-compose.yml` to create the database. Change it from the default for any shared machine. |
+| `DATABASE_URL` | Matches `docker-compose.yml` | Host port **55432**. `postgresql://` URLs are switched to the `asyncpg` driver automatically. Inside Docker, Compose overrides this with the internal address. |
+| `REDIS_URL` | Matches `docker-compose.yml` | Host port **56379**. Inside Docker, Compose overrides it. |
+| `GEOCODING_BASE_URL` | Default public Nominatim | Respect the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second, a real User-Agent, results cached. Use a hosted or self-hosted provider for anything beyond a demo. |
+| `ROUTING_BASE_URL` | Default public OSRM demo server | For demos only; it has no uptime guarantee. |
+| `GEOCODING_USER_AGENT` | You choose | Identifies the app to the geocoder. |
+| `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |
+| `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
+| `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |
+| `MAX_CALL_DURATION_SECONDS` | `600` | Hard limit per call (30 to 3600). It also limits cost. |
+| `SESSION_TTL_SECONDS` | `3600` | How long Redis keeps call session state. |
+| `NEXT_PUBLIC_API_BASE_URL` | Backend URL as seen by the browser | Inlined into the JavaScript bundle **at build time**. Never put secrets here. |
+
+> The default ports 55432 and 56379 avoid clashes with other PostgreSQL and Redis installs on the same machine. Both are published on `127.0.0.1` only, so they are never reachable from the network.
+
+## 3. Generate a dashboard token
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+`secrets.token_urlsafe(32)` returns 32 bytes (256 bits) from the operating system's secure random generator, encoded as about 43 URL-safe characters. Paste it into `DASHBOARD_TOKEN`. Do not reuse it elsewhere, and generate a new one if it leaks.
+
+## 4. Why Twilio needs a public HTTPS and WSS endpoint
+
+Twilio's servers, not your phone, call your backend:
+
+1. When someone dials your number, Twilio sends an HTTP `POST` to your **voice webhook** (`https://…/voice/incoming`). Twilio must be able to reach it over the internet, and should use TLS so the call details and the signature are not exposed.
+2. The TwiML response contains `<Connect><Stream url="wss://…/ws/media"/>`. Twilio then opens a **WebSocket** to that URL and streams call audio both ways. Media Streams require `wss://` (TLS).
+
+`localhost` cannot be reached from Twilio's cloud. During development, a tunnel gives your laptop a public HTTPS origin that also forwards WebSocket upgrades.
+
+The backend rebuilds the signed URL from `PUBLIC_BASE_URL` (not from the `Host` header), so Twilio signature validation works behind any proxy, as long as `PUBLIC_BASE_URL` exactly matches the URL configured in Twilio.
+
+### Option A: ngrok
+
+```bash
+ngrok config add-authtoken <token from https://dashboard.ngrok.com/get-started/your-authtoken>
+ngrok http 8000                                    # random URL each run
+ngrok http 8000 --url=https://<your-static-domain>  # free accounts get one static domain
+```
+
+Copy the `https://…` forwarding URL into `PUBLIC_BASE_URL`, then restart the backend (`docker compose up -d --force-recreate backend`).
+
+**`ERR_NGROK_334` ("endpoint is already online")** means another ngrok agent already holds your static domain. Stop it with `Stop-Process -Name ngrok` (PowerShell) or `pkill ngrok`, or end the session at dashboard.ngrok.com → Agents. **`ERR_NGROK_3200`** means no agent is currently serving the domain.
+
+The ngrok web inspector at http://127.0.0.1:4040 shows each request Twilio makes, which helps debug webhooks.
+
+### Option B: Cloudflare Tunnel
+
+```bash
+# Quick tunnel (random *.trycloudflare.com URL, no account needed):
+cloudflared tunnel --url http://localhost:8000
+```
+
+For a stable hostname, create a named tunnel on a domain you manage in Cloudflare (`cloudflared tunnel create rescueroute`, then route DNS). Cloudflare Tunnel forwards WebSockets by default.
+
+## 5. Run the stack
+
+### Everything in Docker
+
+```bash
+docker compose up -d --build
+docker compose ps            # all four services should report "healthy"
+```
+
+- Backend: http://localhost:8000/health and http://localhost:8000/docs
+- Dashboard: http://localhost:3000
+
+### Local development (hot reload)
+
+Start only the data services:
+
+```bash
+docker compose up -d postgres redis
+```
+
+Backend, Windows PowerShell:
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+```
+
+Backend, Linux/macOS:
+
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+```
+
+If the Docker backend container is running, stop it first (`docker compose stop backend`), because both use port 8000.
+
+Frontend:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+## 6. Verify
+
+```bash
+cd backend && python -m pytest -q    # unit + integration tests
+../phases/phase_00_setup/smoke_test.sh  # or smoke_test.ps1 on Windows
+```

@@ -1,0 +1,35 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Build and OS artefacts
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db
+
+# Generated evaluation output and archives
+backend/tests/evaluation/results/
+*.zip
+
+# Phase 2 generated audio
+phases/phase_02_gemini_live/test_audio/
+phases/phase_02_gemini_live/output/

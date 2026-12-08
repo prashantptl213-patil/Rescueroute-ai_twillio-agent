@@ -1,0 +1,79 @@
+# RescueRoute AI — Progress
+
+## Phase status
+
+| # | Phase | Status | Verified |
+|---|---|---|---|
+| 0 | Project foundation and environment setup | ✅ Complete | 2026-12-08 |
+| 1 | Twilio incoming telephone call | 🟡 Code and mock tests complete; real call pending | 2026-12-08 (mocks) |
+| 2 | Standalone Gemini Live API | ✅ Complete (live API verified; human mic conversation pending) | 2026-12-08 |
+| 3 | Twilio bidirectional audio bridge | ⏳ Next | |
+| 4 | Real-time interruptions and turn-taking | Pending | |
+| 5 | AI agent and tool execution | Pending | |
+| 6 | PostgreSQL and Redis | Pending | |
+| 7 | Location intelligence and provider matching | Pending | |
+| 8 | Booking and dispatch management | Pending | |
+| 9 | SMS notifications and human handoff | Pending | |
+| 10 | Next.js live dashboard | Pending | |
+| 11 | Security, reliability and production hardening | Pending | |
+| 12 | Testing and evaluation | Pending | |
+| 13 | Deployment and hackathon submission | Pending | |
+
+## Test results
+
+### Phase 0 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` (unit + integration, real PostgreSQL/Redis) | 23 passed, 0 failed, 0 skipped |
+| `ruff check` | clean |
+| Frontend `eslint`, `tsc --noEmit` | clean |
+| `docker compose up -d --build` | 4 of 4 services healthy |
+| Phase 0 smoke tests (bash and PowerShell) | 5 of 5 passed |
+
+### Phase 1 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` (unit + integration, real Redis/PostgreSQL) | 59 passed, 0 failed, 0 skipped |
+| Phase 1 smoke test (signed mock webhooks, local and through the ngrok tunnel) | 5 of 5 passed |
+| Real telephone call | Not yet performed |
+
+Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLIC_BASE_URL}/voice/incoming`, status callback `POST {PUBLIC_BASE_URL}/voice/status`. Previous voice URL was `https://demo.twilio.com/welcome/voice/`.
+
+### Phase 2 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 73 passed, 0 failed, 0 skipped |
+| `live_check.py` against real `gemini-4-live` (synthesized speech) | 4 of 4 passed; connect 1.7 s; first agent audio 248–473 ms after input ended |
+| `mic_test.py --seconds 20` (real mic/headphones) | Streams and playback work; 11.1 s of agent audio played. Two-way conversation with a person not yet verified. |
+
+## Known issues
+- The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
+- Phase 1: no real phone call has reached the backend yet (only signed mock requests).
+- `/health/ready` is public and lists missing configuration variable names. Revisit in Phase 11.
+
+## Implementation decisions
+| Decision | Reason |
+|---|---|
+| The earlier single-folder prototype moved to `archive/prototype_v1/` | It did not match the required architecture. Kept for reference: its stateful `audioop.ratecv` codec, DTMF-bound confirmation and Nominatim call are reused in later phases. |
+| Host ports 55432 (PostgreSQL) and 56379 (Redis), bound to 127.0.0.1 | Ports 5432/6379 are used by another local stack; binding to loopback keeps the data services off the network. |
+| `GEMINI_LIVE_MODEL` defaults to `gemini-4-live` | The current stable Live model on Google's models page (checked 2026-12-08); configurable. |
+| Gemini tool calls are NON_BLOCKING by default on `gemini-4-live` | From the Live API tools docs. Phase 5 must set `behavior: BLOCKING` for steps such as booking, or handle asynchronous responses with `scheduling`. |
+| Gemini Live connection lifetime is about 10 minutes; audio sessions 15 minutes without compression | Phase 4/11 will use `context_window_compression` and session resumption (`go_away`, resumption handles) for long calls. |
+| `uvicorn --factory` with `create_app()` | Importing the app has no side effects; tests build apps with explicit settings and never read the developer's `.env`. |
+| `uvicorn --proxy-headers` | Twilio signature validation needs the original `https` URL behind ngrok or a load balancer. |
+| structlog with redaction | JSON logs outside development; tokens, API keys and URL passwords are masked even in free-text messages. |
+| `/health` (liveness) is separate from `/health/ready` (dependencies) | A brief database outage must not cause the orchestrator to restart a healthy process. |
+| Twilio signed URL rebuilt from `PUBLIC_BASE_URL`, never from `Host`/`X-Forwarded-*` | Works behind any proxy and cannot be steered by forged headers. |
+| Support Twilio's HMAC-SHA256 "Webhook Signature Settings" as well as SHA1 | The installed SDK supports both; the shared key is optional (`TWILIO_WEBHOOK_SHARED_KEY`). |
+| Call status updates via a Redis Lua script with status ranks | Twilio does not guarantee callback order; a late `ringing` must not undo `completed`. |
+| Caller numbers stored and logged masked (`+1******4321`) | Personal data minimisation; full numbers are needed only for SMS (Phase 9). |
+| `/voice/incoming` answers with apology TwiML on internal errors | The caller hears a clear message instead of Twilio's generic application error. |
+| `session.receive()` called in a loop; an empty turn means the connection closed | The SDK's `receive()` ends after every model turn. |
+| Resampling with `soxr` quality `LQ`, streaming | Measured: HQ adds about 81 ms (8→16 kHz) and 50 ms (24→8 kHz); LQ about 12 ms and 37 ms, and still filters out high frequencies (QQ does not, so 24→8 kHz would distort). `audioop` is deprecated and removed in Python 3.13. |
+| System instruction built from sections, with a "no tools yet" section | Before tools exist, the agent states its limits instead of inventing providers or prices. |
+| Sliding-window context compression and resumption handles on every session | Lifts the 15-minute audio session limit; handles ready for reconnecting. |
+| System fonts in the frontend instead of `next/font/google` | Docker builds need no network access to Google Fonts. |
+| Next.js 16 `output: "standalone"` | Small runtime image that runs as the unprivileged `node` user. |
+
+## Tested versions
+Python 3.12.10 · FastAPI 0.165.2 · Pydantic 2.14.4 · SQLAlchemy 2.1.10 · asyncpg 0.32.0 · redis-py 8.2.0 · google-genai 3.8.0 · twilio 9.14.0 · structlog 26.1.0 · pytest 9.2.0 · Next.js 16.5.1 · React 19.3.1 · Tailwind CSS 4.3.3 · PostgreSQL 17 · Redis 7.4 · Docker 29.8.0 / Compose 5.5.1

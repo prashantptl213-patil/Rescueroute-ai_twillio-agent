@@ -1,0 +1,223 @@
+"""Centralized, validated application configuration.
+
+All settings come from environment variables (or a ``.env`` file). Nothing in
+this module may be sent to the frontend or to the language model: secrets are
+wrapped in :class:`pydantic.SecretStr` so they never appear in ``repr`` output
+or logs by accident.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# The repository root ``.env`` is shared by Docker Compose and local runs.
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+_ENV_FILES = (_BACKEND_DIR.parent / ".env", _BACKEND_DIR / ".env")
+
+MIN_DASHBOARD_TOKEN_LENGTH = 32
+
+Environment = Literal["development", "test", "staging", "production"]
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+
+
+class Settings(BaseSettings):
+    """Typed view of the process environment."""
+
+    model_config = SettingsConfigDict(
+        env_file=_ENV_FILES,
+        env_file_encoding="utf-8",
+        extra="ignore",
+        str_strip_whitespace=True,
+        case_sensitive=False,
+    )
+
+    # --- Application -------------------------------------------------------
+    app_env: Environment = "development"
+    app_host: str = "0.0.0.0"
+    app_port: int = Field(default=8000, ge=1, le=65535)
+    app_version: str = "0.1.0"
+    log_level: LogLevel = "INFO"
+
+    # --- Gemini Live -------------------------------------------------------
+    google_api_key: SecretStr | None = None
+    gemini_live_model: str = "gemini-4-live"
+    gemini_voice: str = "Kore"
+
+    # --- Twilio ------------------------------------------------------------
+    twilio_account_sid: str | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_phone_number: str | None = None
+    # Only needed if the account signs webhooks with HMAC-SHA256 ("Webhook
+    # Signature Settings"); otherwise Twilio signs with the Auth Token.
+    twilio_webhook_shared_key: SecretStr | None = None
+    # What an answered call does. "greeting" (Phase 1) speaks a connectivity
+    # message and hangs up; Phase 3 adds "media_stream" (audio bridge to Gemini).
+    voice_pipeline: Literal["greeting"] = "greeting"
+
+    # --- Public endpoints and dashboard -------------------------------------
+    public_base_url: AnyHttpUrl | None = None
+    dashboard_token: SecretStr | None = None
+    frontend_origin: str = "http://localhost:3000"
+
+    # --- Storage -------------------------------------------------------------
+    database_url: SecretStr = SecretStr("postgresql+asyncpg://rescue:rescue_dev_password@localhost:55432/rescue")
+    redis_url: SecretStr = SecretStr("redis://localhost:56379/0")
+
+    # --- Geographic services ---------------------------------------------------
+    geocoding_base_url: AnyHttpUrl = AnyHttpUrl("https://nominatim.openstreetmap.org")
+    routing_base_url: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
+    geocoding_user_agent: str = "RescueRouteAI-hackathon-demo/0.1"
+
+    # --- Feature flags and limits --------------------------------------------
+    demo_mode: bool = True
+    enable_sms: bool = False
+    enable_human_handoff: bool = False
+    human_handoff_number: str | None = None
+    max_call_duration_seconds: int = Field(default=600, ge=30, le=3600)
+    session_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
+
+    # ------------------------------------------------------------------ validators
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+    @field_validator(
+        "google_api_key",
+        "twilio_account_sid",
+        "twilio_auth_token",
+        "twilio_phone_number",
+        "twilio_webhook_shared_key",
+        "public_base_url",
+        "dashboard_token",
+        "human_handoff_number",
+        mode="before",
+    )
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        """Treat ``KEY=`` (empty) the same as an unset variable."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _async_driver(cls, value: object) -> object:
+        """Accept ``postgresql://`` URLs and switch them to the asyncpg driver."""
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str):
+            raw = raw.strip()
+            for prefix in ("postgres://", "postgresql://", "postgresql+psycopg://"):
+                if raw.startswith(prefix):
+                    return "postgresql+asyncpg://" + raw[len(prefix) :]
+        return raw
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _public_url_is_origin(cls, value: AnyHttpUrl | None) -> AnyHttpUrl | None:
+        if value is None:
+            return None
+        if value.path not in (None, "", "/") or value.query or value.fragment:
+            raise ValueError("PUBLIC_BASE_URL must be an origin such as https://example.com, with no path")
+        return value
+
+    @field_validator("twilio_account_sid")
+    @classmethod
+    def _sid_shape(cls, value: str | None) -> str | None:
+        if value is not None and not (value.startswith("AC") and len(value) == 34):
+            raise ValueError("TWILIO_ACCOUNT_SID must start with 'AC' and be 34 characters long")
+        return value
+
+    @field_validator("twilio_phone_number", "human_handoff_number")
+    @classmethod
+    def _e164(cls, value: str | None) -> str | None:
+        if value is not None:
+            digits = value[1:]
+            if not (value.startswith("+") and digits.isdigit() and 8 <= len(digits) <= 15):
+                raise ValueError("phone numbers must use E.164 format, for example +15551234567")
+        return value
+
+    @field_validator("dashboard_token")
+    @classmethod
+    def _token_strength(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < MIN_DASHBOARD_TOKEN_LENGTH:
+            raise ValueError(
+                f"DASHBOARD_TOKEN must be at least {MIN_DASHBOARD_TOKEN_LENGTH} characters; "
+                'generate one with: python -c "import secrets; print(secrets.token_urlsafe(32))"'
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _production_requirements(self) -> Settings:
+        """Refuse to start a non-development deployment with missing essentials."""
+        if self.app_env in ("staging", "production"):
+            missing = [name for name in self.missing_for("voice") + self.missing_for("dashboard")]
+            if missing:
+                raise ValueError(f"{self.app_env} requires: {', '.join(sorted(set(missing)))}")
+            if self.public_base_url and self.public_base_url.scheme != "https":
+                raise ValueError("PUBLIC_BASE_URL must use https outside development")
+        if self.enable_human_handoff and not self.human_handoff_number:
+            raise ValueError("ENABLE_HUMAN_HANDOFF=true requires HUMAN_HANDOFF_NUMBER")
+        return self
+
+    # ------------------------------------------------------------------ helpers
+    @property
+    def public_origin(self) -> str | None:
+        """``PUBLIC_BASE_URL`` without a trailing slash."""
+        return str(self.public_base_url).rstrip("/") if self.public_base_url else None
+
+    @property
+    def public_ws_origin(self) -> str | None:
+        """The ``wss://`` (or ``ws://``) origin Twilio Media Streams must connect to."""
+        origin = self.public_origin
+        if origin is None:
+            return None
+        if origin.startswith("https://"):
+            return "wss://" + origin[len("https://") :]
+        return "ws://" + origin[len("http://") :]
+
+    def missing_for(self, feature: Literal["voice", "gemini", "sms", "dashboard"]) -> list[str]:
+        """Names (never values) of variables a feature still needs."""
+        required: dict[str, list[tuple[str, object]]] = {
+            "gemini": [("GOOGLE_API_KEY", self.google_api_key), ("GEMINI_LIVE_MODEL", self.gemini_live_model)],
+            "voice": [
+                ("TWILIO_ACCOUNT_SID", self.twilio_account_sid),
+                ("TWILIO_AUTH_TOKEN", self.twilio_auth_token),
+                ("TWILIO_PHONE_NUMBER", self.twilio_phone_number),
+                ("PUBLIC_BASE_URL", self.public_base_url),
+                ("GOOGLE_API_KEY", self.google_api_key),
+            ],
+            "sms": [
+                ("TWILIO_ACCOUNT_SID", self.twilio_account_sid),
+                ("TWILIO_AUTH_TOKEN", self.twilio_auth_token),
+                ("TWILIO_PHONE_NUMBER", self.twilio_phone_number),
+            ],
+            "dashboard": [("DASHBOARD_TOKEN", self.dashboard_token)],
+        }
+        return [name for name, value in required[feature] if not value]
+
+    def feature_report(self) -> dict[str, dict[str, object]]:
+        """Which features are configured. Lists missing variable names only."""
+        report: dict[str, dict[str, object]] = {}
+        for feature in ("gemini", "voice", "sms", "dashboard"):
+            missing = self.missing_for(feature)  # type: ignore[arg-type]
+            enabled = self.enable_sms if feature == "sms" else True
+            report[feature] = {"enabled": enabled, "configured": not missing, "missing": missing}
+        return report
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Process-wide settings, loaded once. Tests clear the cache to reload."""
+    return Settings()

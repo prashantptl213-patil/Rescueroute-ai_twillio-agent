@@ -1,0 +1,32 @@
+# Runtime dependencies, pinned to the versions tested on 2026-12-08 with Python 3.12.
+# Upgrade deliberately and re-run the test suite.
+
+# Web framework and server
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
+websockets==17.4
+
+# Validation and configuration
+pydantic==2.14.4
+pydantic-settings==2.16.4
+
+# Database (asynchronous) and migrations
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
+
+# Session memory, caching, pub/sub
+redis==8.2.0
+
+# Outbound HTTP (geocoding, routing)
+httpx==0.29.0
+
+# Voice infrastructure
+twilio==9.14.0
+google-genai==3.8.0
+numpy==2.5.5
+soxr==1.2.0
+
+# Logging
+structlog==26.1.0

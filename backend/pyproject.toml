@@ -1,0 +1,29 @@
+[project]
+name = "rescueroute-backend"
+version = "0.1.0"
+description = "RescueRoute AI - real-time roadside assistance voice agent backend"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs running PostgreSQL and Redis (docker compose up -d postgres redis)",
+]
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["app/database/migrations"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "BLE", "RUF"]
+ignore = [
+    "S104", # binding to 0.0.0.0 is intended inside containers
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
