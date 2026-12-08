@@ -9,8 +9,8 @@
 | 2 | Standalone Gemini Live API | ✅ Complete (live API verified; human mic conversation pending) | 2026-12-08 |
 | 3 | Twilio bidirectional audio bridge | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
 | 4 | Real-time interruptions and turn-taking | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
-| 5 | AI agent and tool execution | ⏳ Next | |
-| 6 | PostgreSQL and Redis | Pending | |
+| 5 | AI agent and tool execution | ✅ Complete (simulated call with real Gemini; real phone call pending) | 2026-12-08 |
+| 6 | PostgreSQL and Redis | ⏳ Next | |
 | 7 | Location intelligence and provider matching | Pending | |
 | 8 | Booking and dispatch management | Pending | |
 | 9 | SMS notifications and human handoff | Pending | |
@@ -64,11 +64,22 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Phase 3 `conversation` regression | 5 of 5 passed; median latency 1,833 ms |
 | Real phone call | Not yet performed |
 
+### Phase 5 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 177 passed, 0 failed, 0 skipped (30 s) |
+| `booking_sim.py` (real `gemini-4-live`, real Nominatim) | 10 of 10 passed: safety → battery → blue Honda Civic → Holyoke Mall (geocoded, read back, confirmed) → provider search → quote $120 / 28 min → caller "Yes, please book it" → server accepted confirmation → booking `RR-52MSSN` → reference read out character by character |
+| Response latency with tools | median 2,414 ms, p95 2,931 ms (1.7 s without tools) |
+| Real phone call | Not yet performed |
+
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
 - Phase 1: no real phone call has reached the backend yet (only signed mock requests).
 - Output transcription can be cut short at the end of a turn (seen once: greeting transcript ended "…Are you in"). The audio itself is complete; transcripts are for the dashboard only.
 - The barge-in path that only marks can catch ("Gemini finished, caller still hearing") is exercised in simulation with an assumed 1 s extra phone-path buffer; the real buffer size is unmeasured until a real call.
+- Response latency rises to ~2.4 s median once tools are declared (Gemini decides on and waits for tool calls). Phase 12 measures and tunes this.
+- Bookings and the provider-capacity counter live in Redis/process memory in Phase 5; Phases 6–8 move them to PostgreSQL with transactions.
+- Branches from Phase 4 on are committed locally; pushing needs the repository owner's GitHub credentials.
 - `/health/ready` is public and lists missing configuration variable names. Revisit in Phase 11.
 
 ## Implementation decisions
@@ -106,6 +117,15 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Voice activity detection left at Gemini defaults | Measured: 500 ms silence (high or low end sensitivity) cut the caller off mid-sentence; 700 ms gave 1,688 ms vs 1,875 ms. Tunable via `GEMINI_VAD_*`. |
 | Gemini session supervisor with resumption | Twilio reader/writer outlive Gemini connections; on `GoAway` the bridge reconnects with the latest handle when nobody is talking or right after the agent's turn (the ~1.2 s of buffered answer covers the ~1.2 s reconnect), and a timer guarantees it before the deadline. Up to 3 resumptions per call. |
 | Silence policy counts from the end of *playback* | Measured with marks, so a long answer is not mistaken for caller silence. A goodbye ends the call only after the caller has heard it; speaking cancels it. |
+| Tool argument schemas generated from Pydantic models (refs inlined, `Optional` flattened) | One definition drives both what Gemini sees and what the backend validates. |
+| All tools declared `BLOCKING` | The agent must not talk past an action whose outcome it does not know yet. |
+| Workflow preconditions enforced in the executor | The model chooses tools; the backend decides whether a step is allowed (no provider search before a confirmed location, no booking without confirmation). |
+| Booking confirmation and SMS consent verified from the caller's own transcribed words or DTMF 1 after the quote/booking | The model cannot fabricate consent. Hesitant or negative phrasing is not a yes; the check waits 1.5 s for late transcription. Seen live: the model called the SMS tool after the caller said "No, that is all". |
+| Side-effect tools shielded from cancellation and timeouts, results cached per call, booking idempotent per quote ID | Cancelling audio never cancels a half-written booking; a repeated call returns the same booking. A cancelled-but-completed action is reported to Gemini as a system note. |
+| Tool results carry trusted `instruction`/`next_step` fields; everything else is data | Geocoder labels and provider names are external text and could carry prompt injection. |
+| Nominatim with 1 request/s, identifying User-Agent, cache, `countrycodes`, viewbox bias | Usage policy of the public server; results sorted by distance to the service region. |
+| Synthetic providers generated deterministically around a configurable region | Reproducible demos; every provider name carries "(simulated)". |
+| `tzdata` pinned | Windows and slim images have no IANA time zone database for provider opening hours. |
 | System fonts in the frontend instead of `next/font/google` | Docker builds need no network access to Google Fonts. |
 | Next.js 16 `output: "standalone"` | Small runtime image that runs as the unprivileged `node` user. |
 

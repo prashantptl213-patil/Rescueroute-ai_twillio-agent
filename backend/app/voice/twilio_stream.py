@@ -30,7 +30,14 @@ from app.voice.call_control import CallRedirector
 from app.voice.call_lifecycle import CallLifecycleStore
 from app.voice.session_manager import CallLimitReachedError, CallSessionRegistry
 from app.voice.twilio_signature import is_valid_signature
-from app.voice.twiml import MEDIA_STREAM_PATH, busy_twiml, dropped_twiml, failure_twiml, time_limit_twiml
+from app.voice.twiml import (
+    MEDIA_STREAM_PATH,
+    busy_twiml,
+    dropped_twiml,
+    failure_twiml,
+    handoff_twiml,
+    time_limit_twiml,
+)
 
 router = APIRouter(tags=["voice"])
 log = get_logger("app.voice.stream")
@@ -119,7 +126,19 @@ async def media_stream(websocket: WebSocket) -> None:
         await _close(websocket, POLICY_VIOLATION)
         return
 
-    bridge = CallBridge(websocket=websocket, start=start, settings=settings, live_factory=live_factory, calls=calls)
+    caller = "anonymous"
+    if calls is not None:
+        with suppress(Exception):
+            caller = (await calls.get(start.call_sid) or {}).get("from_masked") or caller
+    bridge = CallBridge(
+        websocket=websocket,
+        start=start,
+        settings=settings,
+        live_factory=live_factory,
+        calls=calls,
+        tools=getattr(app_state, "tools", None),
+        caller=caller,
+    )
     try:
         await registry.register(bridge)
     except CallLimitReachedError as exc:
@@ -134,10 +153,16 @@ async def media_stream(websocket: WebSocket) -> None:
     finally:
         await registry.unregister(start.call_sid)
 
-    exit_twiml = _EXIT_TWIML.get(reason) or (_EXIT_TWIML["gemini_closed"] if reason.startswith("error:") else None)
-    if exit_twiml is not None:
-        # Speak a clear message instead of leaving the caller in silence.
-        await redirect_call(settings, start.call_sid, str(exit_twiml()))
+    if reason == "handoff" and settings.human_handoff_number:
+        log.info("stream.handoff")
+        await redirect_call(
+            settings, start.call_sid, str(handoff_twiml(settings.human_handoff_number, settings.twilio_phone_number))
+        )
+    else:
+        exit_twiml = _EXIT_TWIML.get(reason) or (_EXIT_TWIML["gemini_closed"] if reason.startswith("error:") else None)
+        if exit_twiml is not None:
+            # Speak a clear message instead of leaving the caller in silence.
+            await redirect_call(settings, start.call_sid, str(exit_twiml()))
     await _close(websocket)
 
 

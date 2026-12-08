@@ -37,6 +37,10 @@ def transcript_key(call_sid: str) -> str:
     return f"rr:call:{call_sid}:transcript"
 
 
+def tool_log_key(call_sid: str) -> str:
+    return f"rr:call:{call_sid}:tools"
+
+
 def stream_token_key(call_sid: str) -> str:
     return f"rr:stream_token:{call_sid}"
 
@@ -140,6 +144,17 @@ class CallLifecycleStore:
             pipe.ltrim(key, -MAX_TRANSCRIPT_ENTRIES, -1)
             pipe.expire(key, self._ttl)
             await pipe.execute()
+
+    async def append_tool_log(self, call_sid: str, entry: dict[str, Any]) -> None:
+        key = tool_log_key(call_sid)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.rpush(key, json.dumps({**entry, "ts": round(time.time(), 3)}))
+            pipe.ltrim(key, -MAX_TRANSCRIPT_ENTRIES, -1)
+            pipe.expire(key, self._ttl)
+            await pipe.execute()
+
+    async def tool_log(self, call_sid: str) -> list[dict[str, Any]]:
+        return [json.loads(item) for item in await self._redis.lrange(tool_log_key(call_sid), 0, -1)]
 
     async def transcript(self, call_sid: str) -> list[dict[str, Any]]:
         return [json.loads(item) for item in await self._redis.lrange(transcript_key(call_sid), 0, -1)]

@@ -55,6 +55,7 @@ class FakeLiveFactory:
     handle: str | None = None
     close_first_after_greeting: bool = False
     go_away_after_greeting: float | None = None
+    after_tool_response: list[LiveEvent] | None = None
     sessions: list[FakeLiveSession] = field(default_factory=list)
 
     def __call__(self, config: object) -> FakeLiveSession:
@@ -68,6 +69,8 @@ class FakeLiveSession:
         self.factory = factory
         self.config = config
         self.texts: list[str] = []
+        self.tool_responses: list = []
+        self.tool_responses_received = asyncio.Event()
         self.audio_received = bytearray()
         self.entered = False
         self.closed = False
@@ -123,6 +126,14 @@ class FakeLiveSession:
             assert self._events is not None
             await self._events.put(InputTranscript("my battery is dead", True))
             await self._emit_turn(self.factory.reply_seconds, "I can help with that.")
+
+    async def send_tool_responses(self, responses) -> None:
+        self.tool_responses.extend(responses)
+        self.tool_responses_received.set()
+        if self.factory.after_tool_response is not None:
+            assert self._events is not None
+            for event in self.factory.after_tool_response:
+                await self._events.put(event)
 
     async def events(self) -> AsyncIterator[LiveEvent]:
         assert self._events is not None

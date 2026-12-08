@@ -18,6 +18,8 @@ from app.database.connection import Database
 from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
+from app.services.geocoding import Geocoder
+from app.tools.setup import build_agent_tools
 from app.utils.logging import configure_logging, get_logger
 from app.voice.call_bridge import LiveSessionFactory
 from app.voice.call_control import CallRedirector, redirect_call
@@ -44,6 +46,8 @@ def create_app(
     *,
     live_factory: LiveSessionFactory | None = None,
     call_redirector: CallRedirector | None = None,
+    geocoder: Geocoder | None = None,
+    enable_tools: bool = True,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json_output=settings.app_env != "development")
@@ -57,6 +61,7 @@ def create_app(
         app.state.call_registry = CallSessionRegistry(settings.max_concurrent_calls)
         if getattr(app.state, "live_factory", None) is None:
             app.state.live_factory = default_live_factory(settings)
+        app.state.tools = build_agent_tools(settings, app.state.redis, geocoder=geocoder) if enable_tools else None
         log.info(
             "app.startup",
             environment=settings.app_env,
@@ -70,6 +75,8 @@ def create_app(
         finally:
             # End live calls first so callers hear a message instead of dead air.
             await app.state.call_registry.shutdown()
+            if app.state.tools is not None:
+                await app.state.tools.aclose()
             await app.state.redis.aclose()
             await app.state.database.dispose()
             log.info("app.shutdown")

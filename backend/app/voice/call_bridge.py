@@ -45,8 +45,12 @@ from typing import Any, Protocol
 from fastapi import WebSocket, WebSocketDisconnect
 from google.genai import types
 
+from app.agent.confirmation import CallerInputLog
 from app.agent.instructions import build_system_instruction
+from app.agent.state import CallState
 from app.config import Settings
+from app.tools.context import ToolContext
+from app.tools.setup import AgentTools
 from app.utils.logging import get_logger
 from app.voice.audio_bridge import InboundConverter, InvalidMediaError, OutboundConverter
 from app.voice.call_lifecycle import CallLifecycleStore
@@ -66,6 +70,7 @@ from app.voice.gemini_live import (
     TurnComplete,
     build_live_config,
 )
+from app.voice.tool_runner import ToolRunner
 from app.voice.turn_taking import PlaybackTracker, SilenceMonitor
 
 log = get_logger("app.voice.bridge")
@@ -94,6 +99,7 @@ WATCHDOG_INTERVAL_S = 0.25
 END_AFTER_GOODBYE_LIMIT_S = 20.0  # stop waiting for the goodbye to finish playing after this
 WRAP_UP_GRACE_S = 15.0  # deliver the wrap-up notice even if the agent is still busy after this
 MAX_RESUMPTIONS = 3
+TOOL_DRAIN_S = 5.0  # at call end, how long to wait for a running tool to finish
 GO_AWAY_DEFAULT_S = 5.0
 GO_AWAY_MARGIN_S = 2.0
 
@@ -101,6 +107,7 @@ GO_AWAY_MARGIN_S = 2.0
 class LiveSession(Protocol):
     async def send_audio(self, pcm16k: bytes) -> None: ...
     async def send_text(self, text: str) -> None: ...
+    async def send_tool_responses(self, responses: list[types.FunctionResponse]) -> None: ...
     def events(self) -> AsyncIterator[LiveEvent]: ...
 
 
@@ -181,6 +188,8 @@ class CallBridge:
         settings: Settings,
         live_factory: LiveSessionFactory,
         calls: CallLifecycleStore | None,
+        tools: AgentTools | None = None,
+        caller: str = "anonymous",
     ) -> None:
         self.call_sid = start.call_sid
         self.stream_sid = start.stream_sid
@@ -188,6 +197,10 @@ class CallBridge:
         self._settings = settings
         self._live_factory = live_factory
         self._calls = calls
+        self._tools = tools
+        self._caller = caller
+        self._tool_runner: ToolRunner | None = None
+        self.caller_input = CallerInputLog()
         self._inbound = InboundConverter()
         self._outbound = OutboundConverter()
         self._inbound_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=INBOUND_QUEUE_FRAMES)
@@ -246,8 +259,12 @@ class CallBridge:
         """Bridge until the call ends. Returns why it ended."""
         reason = "unknown"
         try:
+            if self._tools is not None:
+                self._tool_runner = await self._start_tools(self._tools)
             reason = await self._run_tasks()
         finally:
+            if self._tool_runner is not None:
+                await self._stop_tools(self._tool_runner)
             if self._go_away_timer is not None:
                 self._go_away_timer.cancel()
             summary = self.metrics.summary(self._inbound.average_convert_us)
@@ -290,11 +307,16 @@ class CallBridge:
 
     async def _run_gemini(self) -> str:
         """Connect to Gemini, and reconnect with the resumption handle when it goes away."""
-        instruction = build_system_instruction(demo_mode=self._settings.demo_mode, tools_enabled=False)
+        tools_enabled = self._tool_runner is not None
+        instruction = build_system_instruction(demo_mode=self._settings.demo_mode, tools_enabled=tools_enabled)
+        declarations = self._tools.executor.registry.gemini_tools() if self._tools and tools_enabled else None
         connected_once = False
         while True:
             config = build_live_config(
-                self._settings, system_instruction=instruction, resumption_handle=self._resume_handle
+                self._settings,
+                system_instruction=instruction,
+                tools=declarations,
+                resumption_handle=self._resume_handle,
             )
             try:
                 async with self._live_factory(config) as live:
@@ -404,7 +426,10 @@ class CallBridge:
             elif event == "mark":
                 self._on_mark((message.get("mark") or {}).get("name"))
             elif event == "dtmf":
-                log.info("bridge.dtmf", digit=(message.get("dtmf") or {}).get("digit"))
+                digit = str((message.get("dtmf") or {}).get("digit", ""))[:1]
+                log.info("bridge.dtmf", digit=digit)
+                if digit:
+                    self.caller_input.add_key(digit)
 
     def _bad_message(self) -> bool:
         self.metrics.bad_messages += 1
@@ -449,6 +474,7 @@ class CallBridge:
                 await self._on_interrupted()
             elif isinstance(event, InputTranscript):
                 self._caller_text.append(event.text)
+                self.caller_input.add_speech(event.text)
                 self._silence.activity(time.monotonic(), caller=True)
             elif isinstance(event, OutputTranscript):
                 self._agent_text.append(event.text)
@@ -459,10 +485,13 @@ class CallBridge:
             elif isinstance(event, GoAway):
                 self._on_go_away(event.time_left_seconds)
             elif isinstance(event, ToolCallRequest):
-                # No tools are declared before Phase 5; refuse anything unexpected.
-                log.warning("bridge.unexpected_tool_call", names=[c.name for c in event.calls])
+                if self._tool_runner is not None:
+                    self._tool_runner.submit(event.calls)
+                else:
+                    log.warning("bridge.unexpected_tool_call", names=[c.name for c in event.calls])
             elif isinstance(event, ToolCallCancelled):
-                log.info("bridge.tool_call_cancelled", ids=list(event.ids))
+                if self._tool_runner is not None:
+                    self._tool_runner.cancel(event.ids)
         return "gemini_closed"
 
     async def _on_agent_audio(self, pcm24k: bytes) -> None:
@@ -577,7 +606,7 @@ class CallBridge:
             live = self._live
             if live is None:
                 continue  # reconnecting
-            agent_busy = self._playback.busy
+            agent_busy = self._playback.busy or (self._tool_runner is not None and self._tool_runner.busy)
             elapsed = now - self.metrics.started_at
             if (
                 self._wrap_up_at is not None
@@ -599,6 +628,54 @@ class CallBridge:
                 log.info("bridge.silence_goodbye")
                 self.end_after_current_turn("inactivity", cancellable=True)
                 await self._notify(live, SILENCE_GOODBYE)
+
+    # ------------------------------------------------------------------ tools
+
+    async def _start_tools(self, tools: AgentTools) -> ToolRunner:
+        try:
+            state = await tools.state_store.load(self.call_sid, caller=self._caller)
+        except Exception as exc:  # noqa: BLE001 - start with fresh state rather than fail the call
+            log.warning("bridge.state_load_failed", error_type=type(exc).__name__)
+            state = CallState(call_sid=self.call_sid, caller=self._caller)
+        ctx = ToolContext(
+            settings=self._settings,
+            state=state,
+            services=tools.services,
+            caller_input=self.caller_input,
+            request_end=lambda reason: self.end_after_current_turn(reason),
+        )
+        return ToolRunner(
+            executor=tools.executor,
+            ctx=ctx,
+            send_responses=self._send_tool_responses,
+            send_note=self._send_note,
+            state_store=tools.state_store,
+            calls=self._calls,
+        )
+
+    async def _stop_tools(self, runner: ToolRunner) -> None:
+        # Let an in-flight action (a booking being written) finish and be recorded.
+        try:
+            await asyncio.wait_for(runner.wait_idle(), TOOL_DRAIN_S)
+        except TimeoutError:
+            log.warning("bridge.tools_still_running_at_end")
+        await runner.aclose()
+
+    async def _send_tool_responses(self, responses: list[types.FunctionResponse]) -> None:
+        live = self._live
+        if live is None:
+            raise GeminiLiveError("no Gemini session (reconnecting)")
+        await live.send_tool_responses(responses)
+
+    async def _send_note(self, text: str) -> None:
+        live = self._live
+        if live is None:
+            raise GeminiLiveError("no Gemini session (reconnecting)")
+        await live.send_text(text)
+
+    @property
+    def workflow_state(self) -> CallState | None:
+        return self._tool_runner.ctx.state if self._tool_runner else None
 
     async def _notify(self, live: LiveSession, text: str) -> None:
         try:

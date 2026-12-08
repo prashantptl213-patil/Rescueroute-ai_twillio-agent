@@ -50,6 +50,13 @@ python -m scripts.check_env   # prints variable names only, never values
 | `GEOCODING_BASE_URL` | Default public Nominatim | Respect the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second, a real User-Agent, results cached. Use a hosted or self-hosted provider for anything beyond a demo. |
 | `ROUTING_BASE_URL` | Default public OSRM demo server | For demos only; it has no uptime guarantee. |
 | `GEOCODING_USER_AGENT` | You choose | Identifies the app to the geocoder. |
+| `GEOCODING_COUNTRY_CODES` | `us` | Comma-separated ISO country codes that geocoding results are limited to. |
+| `DEMO_REGION_NAME`, `DEMO_REGION_LAT`, `DEMO_REGION_LON`, `DEMO_REGION_RADIUS_KM`, `DEMO_REGION_TIMEZONE` | Springfield, MA | Centre, radius and time zone of the simulated provider network. Pick the area your demo callers describe. |
+| `DEMO_PROVIDER_COUNT` | `120` | Number of synthetic providers (all labelled simulated). |
+| `CURRENCY` | `USD` | ISO 4217 code used in quotes. |
+| `EMERGENCY_NUMBER` | `911` | The number the agent tells callers to dial in an emergency. It never dials it. |
+| `QUOTE_TTL_SECONDS` | `300` | How long a quote can be confirmed and booked. |
+| `TOOL_TIMEOUT_SECONDS` | `8` | Default time limit for one tool call. |
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |

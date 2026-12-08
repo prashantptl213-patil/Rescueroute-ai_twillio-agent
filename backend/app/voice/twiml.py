@@ -78,5 +78,20 @@ def dropped_twiml() -> VoiceResponse:
     return _say_and_hang_up(DROPPED_MESSAGE)
 
 
+HANDOFF_FAILED_MESSAGE = (
+    "Sorry, we could not reach a person right now. Please call back, and in an emergency call your local "
+    "emergency number. Goodbye."
+)
+
+
+def handoff_twiml(number: str, caller_id: str | None = None) -> VoiceResponse:
+    """Transfer the caller to a human; if nobody answers, say so instead of dropping the call."""
+    response = VoiceResponse()
+    response.dial(number, caller_id=caller_id, timeout=25)
+    response.say(HANDOFF_FAILED_MESSAGE, language=LANGUAGE)
+    response.hangup()
+    return response
+
+
 def time_limit_twiml() -> VoiceResponse:
     return _say_and_hang_up(TIME_LIMIT_MESSAGE)

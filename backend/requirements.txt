@@ -8,6 +8,7 @@ python-multipart==0.0.34
 websockets==17.4
 
 # Validation and configuration
+tzdata==2026.6  # IANA time zones for zoneinfo (Windows and slim images have none)
 pydantic==2.14.4
 pydantic-settings==2.16.4
 

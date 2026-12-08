@@ -82,6 +82,20 @@ class Settings(BaseSettings):
     geocoding_base_url: AnyHttpUrl = AnyHttpUrl("https://nominatim.openstreetmap.org")
     routing_base_url: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
     geocoding_user_agent: str = "RescueRouteAI-hackathon-demo/0.1"
+    # ISO 3166-1 alpha-2 codes, comma-separated; limits geocoding results to these countries.
+    geocoding_country_codes: str = "us"
+
+    # --- Demonstration region and agent tools --------------------------------
+    demo_region_name: str = "Springfield, Massachusetts"
+    demo_region_lat: float = Field(default=42.1015, ge=-90, le=90)
+    demo_region_lon: float = Field(default=-72.5898, ge=-180, le=180)
+    demo_region_timezone: str = "America/New_York"
+    demo_region_radius_km: float = Field(default=40.0, gt=0, le=500)
+    demo_provider_count: int = Field(default=120, ge=10, le=5000)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    emergency_number: str = "911"
+    quote_ttl_seconds: int = Field(default=300, ge=30, le=3600)
+    tool_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
 
     # --- Feature flags and limits --------------------------------------------
     demo_mode: bool = True
