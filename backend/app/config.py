@@ -88,7 +88,7 @@ class Settings(BaseSettings):
     # --- Geographic services ---------------------------------------------------
     geocoding_base_url: AnyHttpUrl = AnyHttpUrl("https://nominatim.openstreetmap.org")
     routing_base_url: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
-    geocoding_user_agent: str = "RescueRouteAI-hackathon-demo/0.1"
+    geocoding_user_agent: str = "RescueRouteAI-demo/1.0"
     # ISO 3166-1 alpha-2 codes, comma-separated; limits geocoding results to these countries.
     geocoding_country_codes: str = "us"
 
@@ -131,6 +131,12 @@ class Settings(BaseSettings):
     enable_sms: bool = False
     enable_human_handoff: bool = False
     human_handoff_number: str | None = None
+    # Browser calls: talk to the agent from the website's microphone (no phone needed). Public, so they are
+    # bounded: a shorter time limit, a per-address limit, the daily call budget, and optionally an access code.
+    enable_web_calls: bool = True
+    web_call_max_seconds: int = Field(default=300, ge=30, le=3600)
+    web_call_rate_limit: int = Field(default=5, ge=1, le=1000)  # per client address per CALLER_RATE_WINDOW_SECONDS
+    web_call_access_code: SecretStr | None = None  # if set, visitors must enter it to start a call
     # Outbound trigger: the system rings a phone and connects it to the agent (for callers who cannot
     # dial the Twilio number, for example an international call). Only numbers on the allowlist can be
     # rung, so a leaked operator token cannot be used to call premium-rate numbers.
@@ -179,6 +185,7 @@ class Settings(BaseSettings):
         "public_base_url",
         "dashboard_token",
         "human_handoff_number",
+        "web_call_access_code",
         "gemini_vad_silence_ms",
         "gemini_vad_end_sensitivity",
         mode="before",
@@ -262,6 +269,10 @@ class Settings(BaseSettings):
         return self
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def frontend_origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.frontend_origin.split(",") if o.strip()]
+
     @property
     def outbound_numbers(self) -> frozenset[str]:
         """The numbers the outbound trigger may ring (validated E.164)."""

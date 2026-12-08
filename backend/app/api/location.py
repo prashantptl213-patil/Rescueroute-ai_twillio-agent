@@ -104,7 +104,7 @@ async def location_page(token: str, request: Request) -> HTMLResponse:
     body = f"""<h1>Share your location with RescueRoute</h1>
 <p>Tap the button to send your phone's current position <strong>once</strong> to the roadside assistance call you
 are on. Your browser will ask for permission. Nothing is shared unless you allow it.</p>
-<p class="note">Hackathon demonstration: providers and dispatch are simulated.</p>
+<p class="note">Demonstration system: providers and dispatch are simulated.</p>
 <button id="share" data-post="{post_url}">Share my location</button>
 <p id="status" role="status" aria-live="polite"></p>
 <script nonce="{nonce}">{SCRIPT}</script>"""

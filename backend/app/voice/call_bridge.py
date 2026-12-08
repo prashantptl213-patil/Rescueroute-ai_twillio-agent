@@ -34,6 +34,7 @@ or the maximum call duration passes.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import statistics
 import time
@@ -198,8 +199,10 @@ class CallBridge:
         tools: AgentTools | None = None,
         caller: str = "anonymous",
         caller_key: str | None = None,
+        channel: str = "phone",  # "phone" (Twilio) or "web" (browser call: no number to text or transfer)
     ) -> None:
         self.call_sid = start.call_sid
+        self.channel = channel
         self.stream_sid = start.stream_sid
         self._ws = websocket
         self._settings = settings
@@ -214,8 +217,10 @@ class CallBridge:
         self._inbound = InboundConverter()
         self._outbound = OutboundConverter()
         self._inbound_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=INBOUND_QUEUE_FRAMES)
-        # (generation, message): the writer drops messages from an older generation.
-        self._outbound_q: asyncio.Queue[tuple[int, dict[str, Any]]] = asyncio.Queue(maxsize=OUTBOUND_QUEUE_MESSAGES)
+        # (generation, message): the writer drops messages from an older generation (None: never dropped).
+        self._outbound_q: asyncio.Queue[tuple[int | None, dict[str, Any]]] = asyncio.Queue(
+            maxsize=OUTBOUND_QUEUE_MESSAGES
+        )
         self._stop_requested = asyncio.Event()
         self._stop_reason: str | None = None
         self.metrics = CallMetrics()
@@ -322,6 +327,7 @@ class CallBridge:
             demo_mode=self._settings.demo_mode,
             tools_enabled=tools_enabled,
             emergency_number=self._settings.emergency_number,
+            channel=self.channel,
         )
         declarations = self._tools.executor.registry.gemini_tools() if self._tools and tools_enabled else None
         connected_once = False
@@ -539,6 +545,14 @@ class CallBridge:
     async def _queue(self, message: dict[str, Any]) -> None:
         await self._outbound_q.put((self._playback.generation, message))
 
+    async def _send_info(self, message: dict[str, Any]) -> None:
+        """Browser calls only: live transcript and progress for the page (Twilio would reject unknown events)."""
+        if self.channel == "web":
+            await self._outbound_q.put((None, message))
+
+    async def _on_tool_progress(self, tool: str, status: str, stage: str) -> None:
+        await self._send_info({"event": "progress", "tool": tool, "status": status, "stage": stage})
+
     async def _finish_agent_audio(self) -> None:
         tail = self._outbound.flush()
         for payload in tail:
@@ -601,7 +615,7 @@ class CallBridge:
     async def _write_twilio(self) -> str:
         while True:
             generation, message = await self._outbound_q.get()
-            if generation != self._playback.generation:
+            if generation is not None and generation != self._playback.generation:
                 self.metrics.stale_messages_dropped += 1
                 continue
             try:
@@ -657,10 +671,15 @@ class CallBridge:
         except Exception as exc:  # noqa: BLE001 - start with fresh state rather than fail the call
             log.warning("bridge.state_load_failed", error_type=type(exc).__name__)
             state = CallState(call_sid=self.call_sid, caller=self._caller, caller_key=self._caller_key)
+        services, settings = tools.services, self._settings
+        if self.channel == "web":
+            # No phone number on a browser call: nothing can be texted and there is no call to transfer.
+            services = dataclasses.replace(services, sms=None, links=None)
+            settings = settings.model_copy(update={"enable_sms": False, "enable_human_handoff": False})
         ctx = ToolContext(
-            settings=self._settings,
+            settings=settings,
             state=state,
-            services=tools.services,
+            services=services,
             caller_input=self.caller_input,
             request_end=lambda reason: self.end_after_current_turn(reason),
         )
@@ -671,6 +690,7 @@ class CallBridge:
             send_note=self._send_note,
             state_store=tools.state_store,
             calls=self._calls,
+            on_progress=self._on_tool_progress if self.channel == "web" else None,
         )
 
     async def _stop_tools(self, runner: ToolRunner) -> None:
@@ -720,6 +740,7 @@ class CallBridge:
     async def _store_transcript(self, role: str, text: str) -> None:
         if self._calls is None:
             return
+        await self._send_info({"event": "transcript", "role": role, "text": text})
         try:
             await self._calls.append_transcript(self.call_sid, role, text)
             events = self._tools.services.events if self._tools is not None else None

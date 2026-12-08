@@ -27,9 +27,9 @@ build/
 Thumbs.db
 
 # Generated evaluation output and archives
-backend/tests/evaluation/results/
+evaluation/results/
 *.zip
 
 # Generated test audio and recorded agent audio (all phases)
-phases/*/test_audio/
-phases/*/output/
+docs/build-log/*/test_audio/
+docs/build-log/*/output/

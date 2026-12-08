@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 from contextlib import suppress
-from typing import Any
+from typing import Any, Protocol
 
 import structlog
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -27,7 +27,7 @@ from app.config import Settings
 from app.database.repositories.audit import record_audit
 from app.utils.logging import get_logger
 from app.voice.call_archive import archive_finished_call
-from app.voice.call_bridge import CallBridge, LiveSessionFactory, StreamStart
+from app.voice.call_bridge import CallBridge, StreamStart
 from app.voice.call_control import CallRedirector
 from app.voice.call_lifecycle import CallLifecycleStore
 from app.voice.handoff import handoff_summary, store_whisper
@@ -87,8 +87,6 @@ async def _receive_start(websocket: WebSocket) -> StreamStart:
 async def media_stream(websocket: WebSocket) -> None:
     app_state = websocket.app.state
     settings: Settings = app_state.settings
-    registry: CallSessionRegistry = app_state.call_registry
-    live_factory: LiveSessionFactory = app_state.live_factory
     redirect_call: CallRedirector = app_state.call_redirector
     calls = CallLifecycleStore(
         app_state.redis,
@@ -129,38 +127,92 @@ async def media_stream(websocket: WebSocket) -> None:
         await _close(websocket, POLICY_VIOLATION)
         return
 
+    ending = _TwilioEnding(app_state, settings, redirect_call, start.call_sid)
+    await run_call(websocket, app_state, calls, start, ending)
+
+
+class CallEnding(Protocol):
+    """How a call's end is delivered to the person: Twilio TwiML for phone calls, a message for browser calls."""
+
+    async def busy(self) -> None: ...
+
+    async def finished(self, reason: str, state: Any) -> None: ...
+
+
+class _TwilioEnding:
+    def __init__(self, app_state: Any, settings: Settings, redirect_call: CallRedirector, call_sid: str) -> None:
+        self._app_state, self._settings, self._redirect, self._call_sid = app_state, settings, redirect_call, call_sid
+
+    async def busy(self) -> None:
+        await self._redirect(self._settings, self._call_sid, str(busy_twiml()))
+
+    async def finished(self, reason: str, state: Any) -> None:
+        settings = self._settings
+        if reason == "handoff" and settings.human_handoff_number:
+            whisper_url = await prepare_handoff(self._app_state, settings, self._call_sid, state)
+            transferred = await self._redirect(
+                settings,
+                self._call_sid,
+                str(handoff_twiml(settings.human_handoff_number, settings.twilio_phone_number, whisper_url)),
+            )
+            log.info("stream.handoff", transferred=transferred)
+            return
+        exit_twiml = _EXIT_TWIML.get(reason) or (_EXIT_TWIML["gemini_closed"] if reason.startswith("error:") else None)
+        if exit_twiml is not None:
+            # Speak a clear message instead of leaving the caller in silence.
+            await self._redirect(settings, self._call_sid, str(exit_twiml()))
+
+
+async def run_call(
+    websocket: WebSocket,
+    app_state: Any,
+    calls: CallLifecycleStore,
+    start: StreamStart,
+    ending: CallEnding,
+    *,
+    channel: str = "phone",
+    final_status: str | None = None,
+    settings: Settings | None = None,
+) -> None:
+    """Run an admitted call through the agent, archive it, and tell the person how it ended."""
+    settings = settings or app_state.settings
+    registry: CallSessionRegistry = app_state.call_registry
     caller, key = "anonymous", None
-    if calls is not None:
-        with suppress(Exception):
-            record = await calls.get(start.call_sid) or {}
-            caller, key = record.get("from_masked") or caller, record.get("caller_key")
+    with suppress(Exception):
+        record = await calls.get(start.call_sid) or {}
+        caller, key = record.get("from_masked") or caller, record.get("caller_key")
     bridge = CallBridge(
         websocket=websocket,
         start=start,
         settings=settings,
-        live_factory=live_factory,
+        live_factory=app_state.live_factory,
         calls=calls,
         tools=getattr(app_state, "tools", None),
         caller=caller,
         caller_key=key,
+        channel=channel,
     )
     try:
         await registry.register(bridge)
     except CallLimitReachedError as exc:
         log.warning("stream.rejected", reason=str(exc))
-        await redirect_call(settings, start.call_sid, str(busy_twiml()))
+        await ending.busy()
         await _close(websocket)
         return
 
-    log.info("stream.started", active_calls=registry.active_count)
+    log.info("stream.started", active_calls=registry.active_count, channel=channel)
     events = getattr(app_state, "events", None)
     if events is not None:
-        await events.publish("call.started", call_sid=start.call_sid, caller=caller)
+        await events.publish("call.started", call_sid=start.call_sid, caller=caller, channel=channel)
     reason = "unknown"
     try:
         reason = await bridge.run()
     finally:
         await registry.unregister(start.call_sid)
+        if final_status is not None:
+            # No Twilio status callback will come (browser call): record the end ourselves.
+            with suppress(Exception):
+                await calls.mark_finished(start.call_sid, final_status)
         # Shielded and tracked: shutdown waits for it before closing PostgreSQL and Redis.
         archive = asyncio.create_task(
             archive_finished_call(app_state, calls, start.call_sid, bridge.workflow_state, reason), name="call_archive"
@@ -169,20 +221,7 @@ async def media_stream(websocket: WebSocket) -> None:
         pending.add(archive)
         archive.add_done_callback(pending.discard)
         await asyncio.shield(archive)
-
-    if reason == "handoff" and settings.human_handoff_number:
-        whisper_url = await prepare_handoff(app_state, settings, start.call_sid, bridge.workflow_state)
-        transferred = await redirect_call(
-            settings,
-            start.call_sid,
-            str(handoff_twiml(settings.human_handoff_number, settings.twilio_phone_number, whisper_url)),
-        )
-        log.info("stream.handoff", transferred=transferred)
-    else:
-        exit_twiml = _EXIT_TWIML.get(reason) or (_EXIT_TWIML["gemini_closed"] if reason.startswith("error:") else None)
-        if exit_twiml is not None:
-            # Speak a clear message instead of leaving the caller in silence.
-            await redirect_call(settings, start.call_sid, str(exit_twiml()))
+    await ending.finished(reason, bridge.workflow_state)
     await _close(websocket)
 
 

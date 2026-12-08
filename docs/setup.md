@@ -2,6 +2,18 @@
 
 This guide gets a development machine from nothing to a running RescueRoute AI stack, and explains every configuration value.
 
+## Quick path (Docker only)
+
+If you only want to run the app and talk to the agent in the browser, you need Docker Desktop and a Google AI Studio API key; nothing else.
+
+```powershell
+./scripts/start.ps1          # macOS / Linux: ./scripts/start.sh
+# first run: creates .env and generates DASHBOARD_TOKEN and CALLER_KEY_SECRET
+# set GOOGLE_API_KEY in .env, then run the script again
+```
+
+Open http://localhost:3000 for the website and browser call, and http://localhost:3000/dashboard for the dashboard. The rest of this guide covers local development without Docker, phone calls through Twilio, and every setting.
+
 ## 1. Prerequisites
 
 | Tool | Tested version | Needed for |
@@ -71,6 +83,8 @@ python -m scripts.check_env   # prints variable names only, never values
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |
 | `ENABLE_OUTBOUND_CALLS`, `OUTBOUND_CALL_ALLOWLIST` | `false`, empty | Outbound trigger: the system rings an allowlisted phone and connects it to the agent (`python -m scripts.call_me +91…`). For callers who cannot dial the Twilio number, such as an international call. Only listed numbers (comma-separated E.164) can be rung. On a Twilio trial they must also be verified, and the destination country must be allowed under Voice Geographic Permissions. |
+| `ENABLE_WEB_CALLS`, `WEB_CALL_MAX_SECONDS`, `WEB_CALL_RATE_LIMIT` | `true`, `300`, `5` | Browser calls from the landing page: the same agent through the microphone, no phone needed. The time limit is per call; the rate limit is new calls per visitor address per hour. The page must be served from an origin in `FRONTEND_ORIGIN`. |
+| `WEB_CALL_ACCESS_CODE` | empty | When set, a visitor must enter this code before a browser call starts. Set one on any public deployment, because every call uses your Gemini quota. |
 | `MAX_CALL_DURATION_SECONDS` | `600` | Hard limit per call (30 to 3600). It also limits cost. |
 | `CALL_WRAP_UP_SECONDS` | `45` | The agent is asked to summarise and say goodbye this long before the time limit. |
 | `INACTIVITY_PROMPT_SECONDS`, `INACTIVITY_MAX_PROMPTS` | `12`, `2` | When neither side speaks for this long the agent checks in; after this many check-ins it says goodbye and the call ends. |
@@ -208,5 +222,5 @@ The Media Streams URL is not set in Twilio: the backend returns `wss://…/ws/me
 
 ```bash
 cd backend && python -m pytest -q    # unit + integration tests
-../phases/phase_00_setup/smoke_test.sh  # or smoke_test.ps1 on Windows
+../docs/build-log/phase_00_setup/smoke_test.sh  # or smoke_test.ps1 on Windows
 ```

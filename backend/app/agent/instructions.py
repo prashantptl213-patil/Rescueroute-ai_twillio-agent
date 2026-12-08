@@ -87,13 +87,22 @@ When the caller interrupts:
 - Do not assume something that already happened was undone."""
 
 DEMO_MODE = """\
-Demo mode is on: this is a hackathon demonstration. Providers, prices, availability and dispatch are simulated.
+Demo mode is on: this is a demonstration system. Providers, prices, availability and dispatch are simulated.
 Say so near the start of the call, and never imply that a real vehicle has been or will be sent."""
 
 
-def build_system_instruction(*, demo_mode: bool, tools_enabled: bool, emergency_number: str = "911") -> str:
+WEB_CALL = """This call comes from a web browser, not a telephone. The caller has no phone number on this call:
+do not offer text messages, location links or a transfer to a human. Read the booking reference aloud instead,
+and suggest the caller writes it down."""
+
+
+def build_system_instruction(
+    *, demo_mode: bool, tools_enabled: bool, emergency_number: str = "911", channel: str = "phone"
+) -> str:
     safety = SAFETY.replace("{emergency_number}", emergency_number)
     sections = [IDENTITY, WORKFLOW, safety, TOOL_RULES if tools_enabled else NO_TOOLS_YET, INTERRUPTIONS]
+    if channel == "web":
+        sections.append(WEB_CALL)
     if demo_mode:
         sections.append(DEMO_MODE)
     return "\n\n".join(sections)

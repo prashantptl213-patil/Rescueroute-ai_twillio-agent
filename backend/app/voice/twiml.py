@@ -9,7 +9,7 @@ MEDIA_STREAM_PATH = "/ws/media"
 
 GREETING = (
     "Hello, you have reached RescueRoute, an A.I. roadside assistance agent. "
-    "This is a hackathon demonstration. Service providers are simulated, and no real vehicle will be sent."
+    "This is a demonstration system. Service providers are simulated, and no real vehicle will be sent."
 )
 SAFETY_NOTICE = "If you or anyone else is in danger, please hang up and call your local emergency number now."
 PHASE1_TEST_MESSAGE = "Your call reached our server successfully. The voice assistant is not switched on yet. Goodbye."
