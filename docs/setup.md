@@ -57,6 +57,9 @@ python -m scripts.check_env   # prints variable names only, never values
 | `EMERGENCY_NUMBER` | `911` | The number the agent tells callers to dial in an emergency. It never dials it. |
 | `QUOTE_TTL_SECONDS` | `300` | How long a quote can be confirmed and booked. |
 | `TOOL_TIMEOUT_SECONDS` | `8` | Default time limit for one tool call. |
+| `CALLER_RATE_LIMIT`, `CALLER_RATE_WINDOW_SECONDS` | `6`, `600` | Calls accepted from one phone number per window; extra callers hear a short message with the emergency number. |
+| `ALEMBIC_DATABASE_URL` | unset | Optional: run migrations against a different database than `DATABASE_URL`. |
+| `TEST_DATABASE_URL` | `postgresql+asyncpg://…/rescue_test` | Database used by the test suite; created and migrated automatically. |
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |

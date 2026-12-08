@@ -93,5 +93,12 @@ def handoff_twiml(number: str, caller_id: str | None = None) -> VoiceResponse:
     return response
 
 
+def rate_limited_twiml(emergency_number: str) -> VoiceResponse:
+    return _say_and_hang_up(
+        "We have received several calls from this number in a short time. Please wait a few minutes and call "
+        f"again. If this is an emergency, hang up and call {emergency_number}. Goodbye."
+    )
+
+
 def time_limit_twiml() -> VoiceResponse:
     return _say_and_hang_up(TIME_LIMIT_MESSAGE)

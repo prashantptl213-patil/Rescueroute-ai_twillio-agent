@@ -25,6 +25,7 @@ from twilio.request_validator import SIGNATURE_HEADER, SIGNATURE_SETTINGS_HEADER
 
 from app.config import Settings
 from app.utils.logging import get_logger
+from app.voice.call_archive import archive_finished_call
 from app.voice.call_bridge import CallBridge, LiveSessionFactory, StreamStart
 from app.voice.call_control import CallRedirector
 from app.voice.call_lifecycle import CallLifecycleStore
@@ -148,10 +149,16 @@ async def media_stream(websocket: WebSocket) -> None:
         return
 
     log.info("stream.started", active_calls=registry.active_count)
+    events = getattr(app_state, "events", None)
+    if events is not None:
+        await events.publish("call.started", call_sid=start.call_sid, caller=caller)
+    reason = "unknown"
     try:
         reason = await bridge.run()
     finally:
         await registry.unregister(start.call_sid)
+        # Shielded: a server shutdown must not lose the call record half-way.
+        await asyncio.shield(archive_finished_call(app_state, calls, start.call_sid, bridge.workflow_state, reason))
 
     if reason == "handoff" and settings.human_handoff_number:
         log.info("stream.handoff")

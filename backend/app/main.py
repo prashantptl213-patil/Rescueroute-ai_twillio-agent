@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.router import api_router
 from app.config import Settings, get_settings
 from app.database.connection import Database
+from app.events.publisher import EventPublisher
 from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
@@ -61,7 +62,12 @@ def create_app(
         app.state.call_registry = CallSessionRegistry(settings.max_concurrent_calls)
         if getattr(app.state, "live_factory", None) is None:
             app.state.live_factory = default_live_factory(settings)
-        app.state.tools = build_agent_tools(settings, app.state.redis, geocoder=geocoder) if enable_tools else None
+        app.state.events = EventPublisher(app.state.redis)
+        app.state.tools = (
+            await build_agent_tools(settings, app.state.redis, app.state.database, geocoder=geocoder)
+            if enable_tools
+            else None
+        )
         log.info(
             "app.startup",
             environment=settings.app_env,

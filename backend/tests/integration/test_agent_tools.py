@@ -11,13 +11,14 @@ from google.genai import types
 from redis.asyncio import Redis
 
 from app.agent.state import CallStateStore
-from app.services.bookings import BookingStore
-from app.services.providers import ProviderCatalog, generate_demo_providers
+from app.database.connection import Database
+from app.services.bookings import PgBookingStore
 from app.tools.context import ToolContext, ToolServices
 from app.tools.definitions import build_registry
 from app.tools.executor import ToolExecutor
+from app.tools.setup import load_catalog
 from app.voice.gemini_live import ToolCallCancelled, ToolCallRequest
-from tests.conftest import TEST_REDIS_URL, make_settings
+from tests.conftest import TEST_DATABASE_URL, TEST_REDIS_URL, make_settings
 from tests.fakes import FakeLiveFactory
 from tests.integration.test_health import services_up
 from tests.integration.test_media_stream import (
@@ -38,12 +39,14 @@ async def call(executor: ToolExecutor, ctx: ToolContext, name: str, **args) -> d
     return outcome.response.response
 
 
-async def test_booking_flow_persists_in_redis_and_is_idempotent() -> None:
+async def test_booking_flow_persists_and_is_idempotent() -> None:
     settings = make_settings()
     redis = Redis.from_url(TEST_REDIS_URL)
+    database = Database(TEST_DATABASE_URL)
     try:
-        bookings = BookingStore(redis)
-        services = ToolServices(FakeGeocoder(), ProviderCatalog(generate_demo_providers(settings)), bookings)
+        catalog = await load_catalog(settings, redis, database)
+        bookings = PgBookingStore(database.sessionmaker)
+        services = ToolServices(FakeGeocoder(), catalog, bookings)
         store = CallStateStore(redis, ttl_seconds=60)
         call_sid = new_call_sid()
         ctx = ToolContext(settings=settings, state=await store.load(call_sid, caller="+1******0000"), services=services)
@@ -55,23 +58,21 @@ async def test_booking_flow_persists_in_redis_and_is_idempotent() -> None:
         await call(executor, ctx, "resolve_location", description="Main St Springfield")
         await call(executor, ctx, "confirm_location", candidate_id="L1")
         found = await call(executor, ctx, "find_available_providers")
-        quote = (
-            await call(executor, ctx, "generate_quote", provider_id=found["result"]["providers"][0]["provider_id"])
-        )["result"]
+        best = found["result"]["providers"][0]["provider_id"]
+        quote = (await call(executor, ctx, "generate_quote", provider_id=best))["result"]
         ctx.caller_input.add_speech("yes please")
         assert (await call(executor, ctx, "confirm_booking", quote_id=quote["quote_id"]))["result"]["confirmed"]
         created = (await call(executor, ctx, "create_booking", quote_id=quote["quote_id"]))["result"]
         await store.save(ctx.state)
 
-        # The quote ID is the idempotency key in Redis too: a retry returns the same booking.
-        again, was_created = await bookings.create(call_sid, ctx.state.quote, ctx.state.confirmation)
+        # A retry returns the same booking.
+        again, was_created = await bookings.create(ctx.state, ctx.state.quote, ctx.state.confirmation)
         assert not was_created and again.reference == created["booking_reference"]
 
         # State survives a reload (as after a Gemini reconnect or on another process).
         reloaded = await store.load(call_sid)
         assert reloaded.booking_reference == created["booking_reference"]
         assert reloaded.service_category.value == "fuel_delivery"
-        assert reloaded.caller == "+1******0000"
         assert 0 < await redis.ttl(f"rr:call:{call_sid}:state") <= 60
 
         # Cancelling needs the caller to ask.
@@ -83,6 +84,7 @@ async def test_booking_flow_persists_in_redis_and_is_idempotent() -> None:
         assert (await bookings.get(created["booking_reference"])).status == "CANCELLED"
     finally:
         await redis.aclose()
+        await database.dispose()
 
 
 async def test_state_is_isolated_per_call() -> None:

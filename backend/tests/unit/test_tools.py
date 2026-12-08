@@ -76,7 +76,8 @@ class MemoryBookings:
         self.by_quote: dict = {}
         self.by_ref: dict = {}
 
-    async def create(self, call_sid, quote, confirmation):
+    async def create(self, state, quote, confirmation):
+        call_sid = state.call_sid
         from app.services.bookings import Booking, new_reference
 
         if quote.quote_id in self.by_quote:
@@ -102,7 +103,7 @@ class MemoryBookings:
     async def get(self, reference):
         return self.by_ref.get(reference)
 
-    async def set_status(self, booking, status):
+    async def set_status(self, booking, status, *, actor="agent", note=None):
         booking.status = status
         return booking
 

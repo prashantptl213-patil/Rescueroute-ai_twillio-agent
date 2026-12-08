@@ -106,6 +106,11 @@ class ProviderCatalog:
     timezone: ZoneInfo = field(default_factory=lambda: ZoneInfo("America/New_York"))
     _reserved: dict[str, int] = field(default_factory=dict)  # provider_id → jobs reserved by bookings here
 
+    def replace(self, providers: list[Provider]) -> None:
+        """Swap in a fresh snapshot (capacity from the database); local reservations are now included in it."""
+        self.providers = providers
+        self._reserved.clear()
+
     def get(self, provider_id: str) -> Provider | None:
         return next((p for p in self.providers if p.provider_id == provider_id), None)
 

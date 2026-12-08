@@ -114,5 +114,15 @@ class ToolRunner:
                     {"tool": call.name, "status": status, "duration_ms": duration_ms, "stage": self.ctx.state.stage},
                 )
                 await self._calls.set_fields(self.ctx.state.call_sid, workflow_stage=self.ctx.state.stage.value)
+            events = self.ctx.services.events
+            if events is not None:
+                await events.publish(
+                    "call.tool",
+                    call_sid=self.ctx.state.call_sid,
+                    tool=call.name,
+                    status=status,
+                    duration_ms=duration_ms,
+                    stage=self.ctx.state.stage.value,
+                )
         except Exception as exc:  # noqa: BLE001 - storage problems must not break the call
             log.warning("tools.persist_failed", error_type=type(exc).__name__)

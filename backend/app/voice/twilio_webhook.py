@@ -21,13 +21,14 @@ from twilio.twiml.voice_response import VoiceResponse
 
 from app.config import Settings
 from app.dependencies import get_call_registry, get_redis, settings_dependency
+from app.memory.rate_limit import RateLimiter
 from app.schemas.twilio import StatusCallback, VoiceWebhook
 from app.utils.logging import get_logger
 from app.utils.privacy import mask_phone
 from app.voice.call_lifecycle import CallLifecycleStore
 from app.voice.session_manager import CallSessionRegistry
 from app.voice.twilio_signature import TwilioForm
-from app.voice.twiml import busy_twiml, failure_twiml, greeting_twiml, media_stream_twiml
+from app.voice.twiml import busy_twiml, failure_twiml, greeting_twiml, media_stream_twiml, rate_limited_twiml
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 log = get_logger("app.voice.webhook")
@@ -53,6 +54,7 @@ async def incoming_call(
     settings: Annotated[Settings, Depends(settings_dependency)],
     calls: Annotated[CallLifecycleStore, Depends(lifecycle_store)],
     registry: Annotated[CallSessionRegistry, Depends(get_call_registry)],
+    redis: Annotated[Redis, Depends(get_redis)],
 ) -> Response:
     try:
         call = VoiceWebhook.model_validate(dict(form))
@@ -79,6 +81,10 @@ async def incoming_call(
     if settings.voice_pipeline == "greeting":
         return twiml(greeting_twiml())
 
+    if call.from_number and not await _within_rate_limit(redis, settings, call.from_number):
+        log.warning("call.rate_limited", from_number=mask_phone(call.from_number))
+        return twiml(rate_limited_twiml(settings.emergency_number))
+
     if not registry.has_capacity():
         log.warning("call.rejected_busy", active_calls=registry.active_count)
         return twiml(busy_twiml())
@@ -91,6 +97,22 @@ async def incoming_call(
         log.error("call.stream_token_failed", error_type=type(exc).__name__)
         return twiml(failure_twiml())
     return twiml(media_stream_twiml(settings.public_ws_origin, token))  # type: ignore[arg-type]
+
+
+async def _within_rate_limit(redis: Redis, settings: Settings, number: str) -> bool:
+    secret = settings.twilio_auth_token.get_secret_value() if settings.twilio_auth_token else "rescueroute-dev"
+    limiter = RateLimiter(
+        redis,
+        prefix="caller",
+        limit=settings.caller_rate_limit,
+        window_seconds=settings.caller_rate_window_seconds,
+        pepper=secret.encode(),
+    )
+    try:
+        return await limiter.hit(number)
+    except Exception as exc:  # noqa: BLE001 - fail open: never refuse a caller because Redis hiccuped
+        log.warning("call.rate_limit_unavailable", error_type=type(exc).__name__)
+        return True
 
 
 @router.post("/status", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

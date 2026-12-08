@@ -9,6 +9,7 @@ from typing import Any
 from app.agent.confirmation import CallerInputLog
 from app.agent.state import CallState
 from app.config import Settings
+from app.events.publisher import EventPublisher
 from app.services.bookings import BookingStore
 from app.services.geocoding import Geocoder
 from app.services.providers import ProviderCatalog
@@ -21,6 +22,7 @@ class ToolServices:
     geocoder: Geocoder
     catalog: ProviderCatalog
     bookings: BookingStore
+    events: EventPublisher | None = None
 
 
 @dataclass

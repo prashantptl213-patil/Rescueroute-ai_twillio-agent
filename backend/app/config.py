@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     max_call_duration_seconds: int = Field(default=600, ge=30, le=3600)
     # Calls beyond this are answered with a "lines busy" message (per backend process).
     max_concurrent_calls: int = Field(default=10, ge=1, le=500)
+    # Repeated calls from one number within the window are answered with a short message (abuse/cost guard).
+    caller_rate_limit: int = Field(default=6, ge=1, le=1000)
+    caller_rate_window_seconds: int = Field(default=600, ge=10, le=86_400)
     # Seconds before the end of MAX_CALL_DURATION_SECONDS when the agent is asked to wrap up.
     call_wrap_up_seconds: int = Field(default=45, ge=10, le=300)
     # Silence handling: after this many seconds with neither party speaking the

@@ -10,8 +10,8 @@
 | 3 | Twilio bidirectional audio bridge | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
 | 4 | Real-time interruptions and turn-taking | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
 | 5 | AI agent and tool execution | ✅ Complete (simulated call with real Gemini; real phone call pending) | 2026-12-08 |
-| 6 | PostgreSQL and Redis | ⏳ Next | |
-| 7 | Location intelligence and provider matching | Pending | |
+| 6 | PostgreSQL and Redis | ✅ Complete (simulated call with real Gemini stored in PostgreSQL) | 2026-12-08 |
+| 7 | Location intelligence and provider matching | ⏳ Next | |
 | 8 | Booking and dispatch management | Pending | |
 | 9 | SMS notifications and human handoff | Pending | |
 | 10 | Next.js live dashboard | Pending | |
@@ -72,13 +72,22 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Response latency with tools | median 2,414 ms, p95 2,931 ms (1.7 s without tools) |
 | Real phone call | Not yet performed |
 
+### Phase 6 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 185 passed, 0 failed, 0 skipped (48 s) |
+| `alembic upgrade`/`downgrade`/`check` | Clean; head `2d77b4ad2606`, 13 tables |
+| Backend container start | Migrated, seeded 120 providers, `/health/ready` ready |
+| `booking_sim.py` (real Gemini) | Booking RR-Y922TK stored in PostgreSQL with quote, history, audit, transcript, tool log. The simulator's reference check failed on spoken words and was fixed afterwards. |
+
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
 - Phase 1: no real phone call has reached the backend yet (only signed mock requests).
 - Output transcription can be cut short at the end of a turn (seen once: greeting transcript ended "…Are you in"). The audio itself is complete; transcripts are for the dashboard only.
 - The barge-in path that only marks can catch ("Gemini finished, caller still hearing") is exercised in simulation with an assumed 1 s extra phone-path buffer; the real buffer size is unmeasured until a real call.
 - Response latency rises to ~2.4 s median once tools are declared (Gemini decides on and waits for tool calls). Phase 12 measures and tunes this.
-- Bookings and the provider-capacity counter live in Redis/process memory in Phase 5; Phases 6–8 move them to PostgreSQL with transactions.
+- Phase 6 moved bookings and provider capacity to PostgreSQL. Transcripts and tool logs are archived there when a call ends; a mid-call crash loses them once their Redis keys expire.
+- Gemini once repeated the quote sentence within one turn after a tool response (Phase 6 run); prompt tuning in Phase 12.
 - Branches from Phase 4 on are committed locally; pushing needs the repository owner's GitHub credentials.
 - `/health/ready` is public and lists missing configuration variable names. Revisit in Phase 11.
 
@@ -123,6 +132,11 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Booking confirmation and SMS consent verified from the caller's own transcribed words or DTMF 1 after the quote/booking | The model cannot fabricate consent. Hesitant or negative phrasing is not a yes; the check waits 1.5 s for late transcription. Seen live: the model called the SMS tool after the caller said "No, that is all". |
 | Side-effect tools shielded from cancellation and timeouts, results cached per call, booking idempotent per quote ID | Cancelling audio never cancels a half-written booking; a repeated call returns the same booking. A cancelled-but-completed action is reported to Gemini as a system note. |
 | Tool results carry trusted `instruction`/`next_step` fields; everything else is data | Geocoder labels and provider names are external text and could carry prompt injection. |
+| Bookings in PostgreSQL: one transaction, conditional capacity `UPDATE … RETURNING`, unique quote and idempotency key | No double bookings and no overbooking even with concurrent requests (tested with 5 parallel creates and a last-slot race). |
+| Migrations at container start under `pg_advisory_xact_lock`, taken inside Alembic's transaction | Several replicas can start together. Taking the lock before the transaction made Alembic silently roll back (found and fixed). |
+| Calls archived from Redis to PostgreSQL when the stream ends | Redis stays the low-latency live store; PostgreSQL keeps the record. Upserts make archiving idempotent. |
+| Per-caller rate limit keyed by HMAC of the number | Abuse and cost control without storing phone numbers in Redis. |
+| Live events on Redis pub/sub and a capped stream | The dashboard gets pushes, and can catch up from the stream after reconnecting. |
 | Nominatim with 1 request/s, identifying User-Agent, cache, `countrycodes`, viewbox bias | Usage policy of the public server; results sorted by distance to the service region. |
 | Synthetic providers generated deterministically around a configurable region | Reproducible demos; every provider name carries "(simulated)". |
 | `tzdata` pinned | Windows and slim images have no IANA time zone database for provider opening hours. |

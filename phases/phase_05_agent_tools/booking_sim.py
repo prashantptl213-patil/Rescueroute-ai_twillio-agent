@@ -41,7 +41,7 @@ ANSWERS = [
         "yes_correct.wav",
         re.compile(
             r"(is that (the )?(right|correct)|correct (location|address|place)\?|confirm (if|that|the|your)|"
-            r"(does|did) (that|this) (sound|look) right|works for you|is this where)",
+            r"(does|did) (that|this) (sound|look) right|works for you|is this where|are you (at|near|by|on) )",
             re.I,
         ),
     ),
@@ -136,7 +136,11 @@ async def main() -> int:
     }
     transcript, _, _ = await read_redis(settings, call.call_sid)
     reference = state.get("booking_reference") or "@@none@@"
-    spoken = " ".join(e["text"] for e in transcript if e["role"] == "agent").upper().replace(" ", "").replace("-", "")
+    # The agent may read the reference as words ("R R Y nine two two T K"): map number words to digits.
+    numbers = "ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE".split()
+    words = " ".join(e["text"] for e in transcript if e["role"] == "agent").upper()
+    words = re.sub(r"\b(" + "|".join(numbers) + r")\b", lambda w: str(numbers.index(w.group(1))), words)
+    spoken = re.sub(r"[^A-Z0-9]", "", re.sub(r"\b(DASH|HYPHEN)\b", "", words))
     results["agent told the caller the reference"] = reference.replace("-", "") in spoken
     print()
     for name, ok in results.items():

@@ -27,9 +27,13 @@ from app.agent.state import (
     SafetyStatus,
     ServiceCategory,
 )
+from app.services.bookings import InvalidTransitionError, ProviderUnavailableError
 from app.services.geocoding import GeocodingError
 from app.tools.context import ToolContext
 from app.tools.registry import NoArgs, ToolArgs, ToolError, ToolRegistry, ToolSpec
+from app.utils.logging import get_logger
+
+log = get_logger("app.tools")
 
 # How long confirm_booking waits for the caller's words to be transcribed.
 TRANSCRIPT_GRACE_S = 1.5
@@ -281,6 +285,12 @@ async def generate_quote(args: ProviderArgs, ctx: ToolContext) -> dict[str, Any]
     state.selected_provider_id = provider.provider_id
     state.quote = quote
     state.confirmation = None
+    save_quote = getattr(ctx.services.bookings, "save_quote", None)
+    if save_quote is not None:
+        try:
+            await save_quote(state, quote)
+        except Exception as exc:  # noqa: BLE001 - the booking step records the quote again if needed
+            log.warning("quote.persist_failed", error_type=type(exc).__name__)
     return {
         "quote_id": quote.quote_id,
         "provider": quote.provider_name,
@@ -363,21 +373,28 @@ async def create_booking(args: QuoteArgs, ctx: ToolContext) -> dict[str, Any]:
     quote = _current_quote(ctx, args.quote_id)
     if state.confirmation is None:
         raise ToolError("not_confirmed", "The caller has not confirmed this quote.")
-    catalog = ctx.services.catalog
-    if not catalog.reserve(quote.provider_id):
+    try:
+        booking, created = await ctx.services.bookings.create(state, quote, state.confirmation)
+    except ProviderUnavailableError as exc:
         state.providers = [p for p in state.providers if p.provider_id != quote.provider_id]
         state.invalidate_quote()
         raise ToolError(
             "provider_unavailable",
             "That provider just became unavailable. Apologise and offer the next best option.",
-        )
-    try:
-        booking, created = await ctx.services.bookings.create(state.call_sid, quote, state.confirmation)
-    except Exception:
-        catalog.release(quote.provider_id)
-        raise
-    if not created:
-        catalog.release(quote.provider_id)
+        ) from exc
+    if created:
+        ctx.services.catalog.reserve(quote.provider_id)  # keep the in-memory matching view in step
+        if ctx.services.events is not None:
+            await ctx.services.events.publish(
+                "booking.created",
+                call_sid=state.call_sid,
+                reference=booking.reference,
+                provider=booking.provider_name,
+                service=booking.service,
+                price=booking.price,
+                currency=booking.currency,
+                eta_minutes=booking.eta_minutes,
+            )
     state.booking_reference = booking.reference
     state.booking_status = booking.status
     state.booking_created_at = booking.created_at
@@ -418,9 +435,14 @@ async def cancel_booking(args: CancelArgs, ctx: ToolContext) -> dict[str, Any]:
             "reason": "caller_did_not_ask_to_cancel",
             "instruction": "Only cancel when the caller clearly asks to. Ask them to confirm they want to cancel.",
         }
-    await ctx.services.bookings.set_status(booking, "CANCELLED")
+    try:
+        await ctx.services.bookings.set_status(booking, "CANCELLED", actor="agent", note=args.reason)
+    except InvalidTransitionError as exc:
+        raise ToolError("cannot_cancel", f"This booking can no longer be cancelled ({booking.status}).") from exc
     ctx.services.catalog.release(booking.provider_id)
     state.booking_status = "CANCELLED"
+    if ctx.services.events is not None:
+        await ctx.services.events.publish("booking.cancelled", call_sid=state.call_sid, reference=booking.reference)
     return {"booking_reference": booking.reference, "status": "CANCELLED"}
 
 
