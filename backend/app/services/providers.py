@@ -2,8 +2,9 @@
 
 Every provider here is synthetic (``simulated=True``), generated
 deterministically around the configured demonstration region. Nothing in this
-module claims real availability or dispatch. Pricing, availability and ranking
-are deterministic backend logic, never decided by the language model.
+module claims real availability or dispatch. Pricing and availability are
+deterministic backend logic, never decided by the language model; ranking lives
+in ``app.services.matching``.
 """
 
 from __future__ import annotations
@@ -13,9 +14,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
-from app.agent.state import ProviderOption, ServiceCategory
+from app.agent.state import ServiceCategory
 from app.config import Settings
-from app.services.geo import estimate_road, haversine_km, offset_point
+from app.services.geo import haversine_km, offset_point
+from app.services.routing import valid_point
 
 # Base call-out price per service (in the configured currency) before distance.
 BASE_PRICE: dict[ServiceCategory, float] = {
@@ -27,8 +29,6 @@ BASE_PRICE: dict[ServiceCategory, float] = {
     ServiceCategory.LOCKOUT: 70.0,
     ServiceCategory.OTHER: 95.0,
 }
-# Ranking weights from the specification (normalised scores in [0, 1]).
-WEIGHTS = {"eta": 0.40, "distance": 0.25, "rating": 0.20, "affordability": 0.15}
 
 _NAME_PARTS = (
     ["Rapid", "Valley", "Pioneer", "Liberty", "Summit", "Bay State", "Riverside", "Keystone", "Granite", "Pine Ridge"],
@@ -130,53 +130,22 @@ class ProviderCatalog:
 
     def eligible(self, provider: Provider, service: ServiceCategory, lat: float, lon: float, now: datetime) -> bool:
         return (
-            service in provider.services
+            valid_point((provider.latitude, provider.longitude))
+            and service in provider.services
             and provider.available
             and self.free_capacity(provider) > 0
             and provider.open_at(now.astimezone(self.timezone).time())
             and haversine_km(provider.latitude, provider.longitude, lat, lon) <= provider.service_radius_km
         )
 
-    def find(
-        self, service: ServiceCategory, lat: float, lon: float, now: datetime, limit: int = 3
-    ) -> list[ProviderOption]:
-        """Eligible providers ranked by the weighted score (best first)."""
-        candidates = []
-        for p in self.providers:
-            if not self.eligible(p, service, lat, lon, now):
-                continue
-            straight = haversine_km(p.latitude, p.longitude, lat, lon)
-            road_km, eta = estimate_road(straight)
-            candidates.append((p, road_km, eta, p.price_for(service, road_km)))
-        if not candidates:
-            return []
-        etas = [c[2] for c in candidates]
-        dists = [c[1] for c in candidates]
-        prices = [c[3] for c in candidates]
-
-        def lower_is_better(value: float, values: list[float]) -> float:
-            lo, hi = min(values), max(values)
-            return 1.0 if hi == lo else (hi - value) / (hi - lo)
-
-        options = []
-        for p, road_km, eta, price in candidates:
-            score = (
-                WEIGHTS["eta"] * lower_is_better(eta, etas)
-                + WEIGHTS["distance"] * lower_is_better(road_km, dists)
-                + WEIGHTS["rating"] * (p.rating - 1) / 4  # 1-5 stars -> 0-1
-                + WEIGHTS["affordability"] * lower_is_better(price, prices)
-            )
-            options.append(
-                ProviderOption(
-                    provider_id=p.provider_id,
-                    name=p.name,
-                    distance_km=road_km,
-                    eta_minutes=eta,
-                    eta_source="estimate",
-                    rating=p.rating,
-                    estimated_price=price,
-                    score=round(score, 4),
-                )
-            )
-        options.sort(key=lambda o: (-o.score, o.eta_minutes, o.provider_id))
-        return options[:limit]
+    def candidates(
+        self, service: ServiceCategory, lat: float, lon: float, now: datetime
+    ) -> list[tuple[Provider, float]]:
+        """Eligible providers with their straight-line distance (km), nearest first."""
+        found = [
+            (p, haversine_km(p.latitude, p.longitude, lat, lon))
+            for p in self.providers
+            if self.eligible(p, service, lat, lon, now)
+        ]
+        found.sort(key=lambda item: (item[1], item[0].provider_id))
+        return found

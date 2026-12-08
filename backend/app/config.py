@@ -97,6 +97,20 @@ class Settings(BaseSettings):
     quote_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     tool_timeout_seconds: float = Field(default=8.0, gt=0, le=60)
 
+    # --- Location intelligence and provider matching --------------------------
+    # Places farther than DEMO_REGION_RADIUS_KM + this margin from the region centre are outside the service area.
+    service_area_margin_km: float = Field(default=25.0, ge=0, le=500)
+    routing_timeout_seconds: float = Field(default=4.0, gt=0, le=30)
+    # The nearest eligible providers (straight line) that get a road route; the rest are not ranked.
+    routing_candidates: int = Field(default=10, ge=1, le=50)
+    # Ranking weights (any non-negative numbers; normalised to sum to 1).
+    ranking_weight_eta: float = Field(default=0.40, ge=0, le=100)
+    ranking_weight_distance: float = Field(default=0.25, ge=0, le=100)
+    ranking_weight_rating: float = Field(default=0.20, ge=0, le=100)
+    ranking_weight_affordability: float = Field(default=0.15, ge=0, le=100)
+    # How long a GPS location-sharing link stays usable.
+    location_link_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+
     # --- Feature flags and limits --------------------------------------------
     demo_mode: bool = True
     enable_sms: bool = False
@@ -200,9 +214,26 @@ class Settings(BaseSettings):
                 raise ValueError("PUBLIC_BASE_URL must use https outside development")
         if self.enable_human_handoff and not self.human_handoff_number:
             raise ValueError("ENABLE_HUMAN_HANDOFF=true requires HUMAN_HANDOFF_NUMBER")
+        if sum(self.ranking_weights.values()) <= 0:
+            raise ValueError("At least one RANKING_WEIGHT_* must be greater than 0")
         return self
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def ranking_weights(self) -> dict[str, float]:
+        """The four ranking weights as given (not yet normalised)."""
+        return {
+            "eta": self.ranking_weight_eta,
+            "distance": self.ranking_weight_distance,
+            "rating": self.ranking_weight_rating,
+            "affordability": self.ranking_weight_affordability,
+        }
+
+    @property
+    def service_area_km(self) -> float:
+        """Maximum distance from the region centre that is served."""
+        return self.demo_region_radius_km + self.service_area_margin_km
+
     @property
     def public_origin(self) -> str | None:
         """``PUBLIC_BASE_URL`` without a trailing slash."""

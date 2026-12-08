@@ -16,7 +16,11 @@ from app.database.repositories.providers import load_providers, seed_providers
 from app.events.publisher import EventPublisher
 from app.services.bookings import BookingStore, PgBookingStore
 from app.services.geocoding import Geocoder, NominatimGeocoder
+from app.services.location_link import LocationLinks
+from app.services.matching import RankingWeights
 from app.services.providers import ProviderCatalog, generate_demo_providers
+from app.services.routing import OsrmRouter, Router
+from app.services.sms import SmsSender, TwilioSmsSender
 from app.tools.context import ToolServices
 from app.tools.definitions import build_registry
 from app.tools.executor import ToolExecutor
@@ -40,9 +44,10 @@ class AgentTools:
             self._refresher.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._refresher
-        close = getattr(self.services.geocoder, "aclose", None)
-        if close is not None:
-            await close()
+        for client in (self.services.geocoder, self.services.router):
+            close = getattr(client, "aclose", None)
+            if close is not None:
+                await close()
 
 
 async def load_catalog(settings: Settings, redis: Redis, database: Database) -> ProviderCatalog:
@@ -69,6 +74,12 @@ async def _refresh_forever(catalog: ProviderCatalog, database: Database) -> None
             log.warning("providers.refresh_failed", error_type=type(exc).__name__)
 
 
+def _sms_sender(settings: Settings) -> SmsSender | None:
+    if not settings.enable_sms or settings.missing_for("sms"):
+        return None
+    return TwilioSmsSender(settings)
+
+
 async def build_agent_tools(
     settings: Settings,
     redis: Redis,
@@ -76,6 +87,8 @@ async def build_agent_tools(
     *,
     geocoder: Geocoder | None = None,
     bookings: BookingStore | None = None,
+    router: Router | None = None,
+    sms: SmsSender | None = None,
     refresh: bool = True,
 ) -> AgentTools:
     catalog = await load_catalog(settings, redis, database)
@@ -84,6 +97,13 @@ async def build_agent_tools(
         catalog=catalog,
         bookings=bookings or PgBookingStore(database.sessionmaker),
         events=EventPublisher(redis),
+        router=router or OsrmRouter(settings),
+        links=LocationLinks(
+            redis, link_ttl_seconds=settings.location_link_ttl_seconds, session_ttl_seconds=settings.session_ttl_seconds
+        ),
+        sms=sms or _sms_sender(settings),
+        weights=RankingWeights.from_settings(settings),
+        routing_candidates=settings.routing_candidates,
     )
     tools = AgentTools(
         executor=ToolExecutor(build_registry()),

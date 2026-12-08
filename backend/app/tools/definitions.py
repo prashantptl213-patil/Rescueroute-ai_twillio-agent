@@ -22,13 +22,16 @@ from app.agent.confirmation import asks_to_cancel, is_affirmative
 from app.agent.state import (
     Confirmation,
     ConfirmedLocation,
+    LocationCandidate,
     ProviderOption,
     Quote,
     SafetyStatus,
     ServiceCategory,
 )
 from app.services.bookings import InvalidTransitionError, ProviderUnavailableError
+from app.services.geo import haversine_km
 from app.services.geocoding import GeocodingError
+from app.services.sms import SmsError
 from app.tools.context import ToolContext
 from app.tools.registry import NoArgs, ToolArgs, ToolError, ToolRegistry, ToolSpec
 from app.utils.logging import get_logger
@@ -156,17 +159,41 @@ async def resolve_location(args: ResolveLocationArgs, ctx: ToolContext) -> dict[
             "The map lookup is not available right now. Ask for a nearby landmark or the nearest exit, and try again.",
         ) from exc
     ctx.state.location_query = args.description
-    ctx.state.location_candidates = candidates
-    if not candidates:
+    limit = ctx.settings.service_area_km
+    inside = [c for c in candidates if c.distance_from_region_km is None or c.distance_from_region_km <= limit]
+    inside = [c.model_copy(update={"candidate_id": f"L{i + 1}"}) for i, c in enumerate(inside)]
+    ctx.state.location_candidates = inside
+    if not inside:
+        if candidates:
+            return {
+                "status": "outside_service_area",
+                "instruction": "The place found is outside the demonstration service area "
+                f"({ctx.settings.demo_region_name} and about {round(limit)} km around it). Check with the caller "
+                "that you understood the place correctly; if it is right, explain that this demo cannot send help "
+                "there.",
+            }
         return {
             "status": "no_match",
-            "instruction": "Nothing matched. Ask for a street name with the town, a landmark, or a ZIP code.",
+            "instruction": "Nothing matched. Ask for a street name with the town, a landmark, or a ZIP code"
+            + (", or offer to text them a link to share their phone's location." if _can_text(ctx) else "."),
         }
-    return {
-        "status": "single_match" if len(candidates) == 1 else "multiple_matches",
-        "candidates": [{"candidate_id": c.candidate_id, "label": c.label} for c in candidates],
-        "instruction": "Read the most likely match back to the caller and ask them to confirm it before using it.",
+    result: dict[str, Any] = {
+        "status": "single_match" if len(inside) == 1 else "multiple_matches",
+        "candidates": [{"candidate_id": c.candidate_id, "label": c.label, "precision": c.precision} for c in inside],
+        "instruction": "Read the most likely match back to the caller in simple words and ask them to confirm it "
+        "before using it.",
     }
+    if inside[0].precision == "area":
+        result["instruction"] += (
+            " This match is only a town or ZIP code area: after the caller confirms it, ask for the street, a "
+            "landmark or the nearest exit and pass it as details"
+            + (", or offer to text a location-sharing link." if _can_text(ctx) else ".")
+        )
+    return result
+
+
+def _can_text(ctx: ToolContext) -> bool:
+    return ctx.services.sms is not None and ctx.services.links is not None and ctx.settings.public_origin is not None
 
 
 class ConfirmLocationArgs(ToolArgs):
@@ -184,7 +211,7 @@ async def confirm_location(args: ConfirmLocationArgs, ctx: ToolContext) -> dict[
         label=candidate.label,
         latitude=candidate.latitude,
         longitude=candidate.longitude,
-        source="geocoded",
+        source=candidate.source,
         details=args.details,
     )
     if ctx.state.location and (ctx.state.location.latitude, ctx.state.location.longitude) != (
@@ -204,12 +231,19 @@ class FindProvidersArgs(ToolArgs):
     max_results: int = Field(default=3, ge=1, le=5)
 
 
+ETA_BASIS = {
+    "route": "road route without live traffic, plus dispatch time",
+    "estimate": "straight-line estimate (routing unavailable)",
+}
+
+
 def _option_view(o: ProviderOption, currency: str) -> dict[str, Any]:
     return {
         "provider_id": o.provider_id,
         "name": o.name,
         "eta_minutes": o.eta_minutes,
-        "eta_is_estimate": o.eta_source == "estimate",
+        "eta_is_estimate": True,  # simulated providers; no live traffic
+        "eta_basis": ETA_BASIS.get(o.eta_source, o.eta_source),
         "distance_km": o.distance_km,
         "rating": o.rating,
         "estimated_price": o.estimated_price,
@@ -221,7 +255,7 @@ async def find_available_providers(args: FindProvidersArgs, ctx: ToolContext) ->
     state, loc = ctx.state, ctx.state.location
     if loc is None or state.service_category is None:  # the precondition guarantees both
         raise ToolError("not_ready", "Service and confirmed location are needed first.")
-    options = ctx.services.catalog.find(
+    options = await ctx.services.matcher.find(
         state.service_category, loc.latitude, loc.longitude, datetime.now(UTC), limit=args.max_results
     )
     state.providers = options
@@ -246,19 +280,36 @@ def _candidate(ctx: ToolContext, provider_id: str) -> ProviderOption:
     return option
 
 
+async def _routed(ctx: ToolContext, provider_id: str) -> ProviderOption:
+    """The search result for a provider, re-routed if it only had an estimate (the quote uses the update)."""
+    option = _candidate(ctx, provider_id)
+    loc, service = ctx.state.location, ctx.state.service_category
+    if loc is None or service is None:
+        return option
+    updated = await ctx.services.matcher.refresh(option, service, loc.latitude, loc.longitude)
+    if updated is not option:
+        ctx.state.providers = [updated if p.provider_id == provider_id else p for p in ctx.state.providers]
+    return updated
+
+
 async def calculate_route(args: ProviderArgs, ctx: ToolContext) -> dict[str, Any]:
-    option = _candidate(ctx, args.provider_id)
+    option = await _routed(ctx, args.provider_id)
     return {
         "provider_id": option.provider_id,
         "road_distance_km": option.distance_km,
-        "method": "straight-line distance x 1.3 (routing service added in Phase 7)",
-        "is_estimate": True,
+        "basis": ETA_BASIS.get(option.eta_source, option.eta_source),
+        "is_estimate": option.eta_source != "route",
     }
 
 
 async def calculate_eta(args: ProviderArgs, ctx: ToolContext) -> dict[str, Any]:
-    option = _candidate(ctx, args.provider_id)
-    return {"provider_id": option.provider_id, "eta_minutes": option.eta_minutes, "is_estimate": True}
+    option = await _routed(ctx, args.provider_id)
+    return {
+        "provider_id": option.provider_id,
+        "eta_minutes": option.eta_minutes,
+        "basis": ETA_BASIS.get(option.eta_source, option.eta_source),
+        "is_estimate": True,
+    }
 
 
 async def generate_quote(args: ProviderArgs, ctx: ToolContext) -> dict[str, Any]:
@@ -298,7 +349,8 @@ async def generate_quote(args: ProviderArgs, ctx: ToolContext) -> dict[str, Any]
         "price": quote.price,
         "currency": quote.currency,
         "eta_minutes": quote.eta_minutes,
-        "eta_is_estimate": quote.eta_source == "estimate",
+        "eta_is_estimate": True,
+        "eta_basis": ETA_BASIS.get(quote.eta_source, quote.eta_source),
         "valid_for_minutes": ctx.settings.quote_ttl_seconds // 60,
         "instruction": "Tell the caller the price and estimated arrival, mention it is a simulated demo, and ask for "
         "a clear yes (or pressing 1) to book.",
@@ -509,6 +561,113 @@ async def request_human_handoff(args: HandoffArgs, ctx: ToolContext) -> dict[str
     }
 
 
+# --------------------------------------------------------------------------- GPS location sharing
+
+LOCATION_WAIT_S = 20.0
+CONSENT_WINDOW_S = 30.0
+
+
+class LocationLinkArgs(ToolArgs):
+    caller_consented: bool = Field(description="True only if the caller just agreed to receive the text message.")
+
+
+async def send_location_link(args: LocationLinkArgs, ctx: ToolContext) -> dict[str, Any]:
+    links, sms, origin = ctx.services.links, ctx.services.sms, ctx.settings.public_origin
+    if links is None or sms is None or origin is None:
+        return {
+            "performed": False,
+            "sent": False,
+            "reason": "sms_not_available",
+            "instruction": "Text messages are not available on this line. Ask for a landmark, cross street, "
+            "exit number or ZIP code instead.",
+        }
+    if not args.caller_consented:
+        return {"performed": False, "sent": False, "reason": "no_consent", "instruction": "Ask the caller first."}
+    # The caller's own recent words must be a yes; the model's claim is not consent.
+    said = await _wait_for_speech(ctx, time.time() - CONSENT_WINDOW_S, is_affirmative)
+    if said is None:
+        return {
+            "performed": False,
+            "sent": False,
+            "reason": "caller_did_not_agree",
+            "instruction": "Ask the caller whether they want a text with a link to share their location, and wait "
+            "for a clear yes.",
+        }
+    token = await links.create(ctx.state.call_sid)
+    minutes = ctx.settings.location_link_ttl_seconds // 60
+    body = (
+        f"RescueRoute (demo): tap to share your location once with your call: {origin}/l/{token} "
+        f"Link expires in {minutes} min. Reply STOP to opt out."
+    )
+    try:
+        sent = await sms.send_to_caller(ctx.state.call_sid, body)
+    except SmsError:
+        return {
+            "performed": False,
+            "sent": False,
+            "reason": "sms_failed",
+            "instruction": "The text could not be sent. Apologise and ask for a landmark, cross street or ZIP code.",
+        }
+    ctx.state.sms_consent = True
+    return {
+        "sent": True,
+        "delivery_confirmed": False,
+        "message_status": sent.status,
+        "instruction": "Tell the caller a text is on its way: open the link and tap Share. Then check for the shared "
+        "location. Do not say it was delivered.",
+    }
+
+
+async def check_shared_location(args: NoArgs, ctx: ToolContext) -> dict[str, Any]:
+    links = ctx.services.links
+    if links is None:
+        raise ToolError("not_available", "Location sharing is not available on this line.")
+    deadline = time.monotonic() + LOCATION_WAIT_S
+    shared = await links.shared(ctx.state.call_sid)
+    while shared is None and time.monotonic() < deadline:
+        await asyncio.sleep(1.0)
+        shared = await links.shared(ctx.state.call_sid)
+    if shared is None:
+        return {
+            "status": "not_received_yet",
+            "instruction": "Nothing has been shared yet. Ask whether the text arrived and they tapped Share; you can "
+            "check again, or ask them to describe where they are.",
+        }
+    center = (ctx.settings.demo_region_lat, ctx.settings.demo_region_lon)
+    distance = haversine_km(shared.latitude, shared.longitude, *center)
+    if distance > ctx.settings.service_area_km:
+        return {
+            "status": "outside_service_area",
+            "instruction": "The shared position is outside the demonstration service area. Explain that this demo "
+            "cannot send help there.",
+        }
+    try:
+        label = await ctx.services.geocoder.reverse(shared.latitude, shared.longitude)
+    except GeocodingError:
+        label = None
+    candidate = LocationCandidate(
+        candidate_id="L1",
+        label=label or "the position shared from your phone",
+        latitude=shared.latitude,
+        longitude=shared.longitude,
+        kind="gps",
+        precision="exact" if shared.accuracy_m <= 100 else "area",
+        distance_from_region_km=round(distance, 1),
+        source="gps_link",
+        accuracy_m=round(shared.accuracy_m),
+    )
+    ctx.state.location_candidates = [candidate]
+    result: dict[str, Any] = {
+        "status": "received",
+        "candidates": [{"candidate_id": "L1", "label": candidate.label, "precision": candidate.precision}],
+        "accuracy_m": candidate.accuracy_m,
+        "instruction": "Read the nearest address back to the caller and ask them to confirm it before using it.",
+    }
+    if candidate.precision == "area":
+        result["instruction"] += " The phone's position is approximate: also ask for a landmark or the street."
+    return result
+
+
 # --------------------------------------------------------------------------- registry
 
 
@@ -548,6 +707,23 @@ def build_registry() -> ToolRegistry:
                 ConfirmLocationArgs,
                 confirm_location,
                 precondition=wf.LOCATION_CONFIRM,
+            ),
+            ToolSpec(
+                "send_location_link",
+                "Text the caller a one-time link to share their phone's GPS position. Only after they agree.",
+                LocationLinkArgs,
+                send_location_link,
+                side_effect=True,
+                precondition=wf.not_in_emergency,
+                timeout_s=15.0,
+            ),
+            ToolSpec(
+                "check_shared_location",
+                "Check whether the caller has shared their position through the link (waits up to 20 seconds).",
+                NoArgs,
+                check_shared_location,
+                precondition=wf.not_in_emergency,
+                timeout_s=LOCATION_WAIT_S + 8,
             ),
             ToolSpec(
                 "find_available_providers",

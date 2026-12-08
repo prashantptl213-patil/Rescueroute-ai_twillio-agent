@@ -11,8 +11,8 @@
 | 4 | Real-time interruptions and turn-taking | ✅ Complete (simulated calls with real Gemini; real phone call pending) | 2026-12-08 |
 | 5 | AI agent and tool execution | ✅ Complete (simulated call with real Gemini; real phone call pending) | 2026-12-08 |
 | 6 | PostgreSQL and Redis | ✅ Complete (simulated call with real Gemini stored in PostgreSQL) | 2026-12-08 |
-| 7 | Location intelligence and provider matching | ⏳ Next | |
-| 8 | Booking and dispatch management | Pending | |
+| 7 | Location intelligence and provider matching | ✅ Complete (live Nominatim/OSRM; GPS link not yet on a real phone) | 2026-12-08 |
+| 8 | Booking and dispatch management | ⏳ Next | |
 | 9 | SMS notifications and human handoff | Pending | |
 | 10 | Next.js live dashboard | Pending | |
 | 11 | Security, reliability and production hardening | Pending | |
@@ -79,6 +79,12 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | `alembic upgrade`/`downgrade`/`check` | Clean; head `2d77b4ad2606`, 13 tables |
 | Backend container start | Migrated, seeded 120 providers, `/health/ready` ready |
 | `booking_sim.py` (real Gemini) | Booking RR-Y922TK stored in PostgreSQL with quote, history, audit, transcript, tool log. The simulator's reference check failed on spoken words and was fixed afterwards. |
+### Phase 7 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 199 passed, 0 failed, 0 skipped (53 s) |
+| `location_check.py` (real Nominatim, OSRM, running backend) | 9 of 9: address, landmark, city/state, ZIP, invalid → no_match, out-of-area, OSRM routes (10 providers, 1 request, 1.3 s), fallback estimates, GPS link single-use |
+| `booking_sim.py` (real Gemini, container with OSRM) | 10 of 10; booking RR-VYC4XQ; provider search 1,232 ms |
 
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.
@@ -137,6 +143,13 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Calls archived from Redis to PostgreSQL when the stream ends | Redis stays the low-latency live store; PostgreSQL keeps the record. Upserts make archiving idempotent. |
 | Per-caller rate limit keyed by HMAC of the number | Abuse and cost control without storing phone numbers in Redis. |
 | Live events on Redis pub/sub and a capped stream | The dashboard gets pushes, and can catch up from the stream after reconnecting. |
+| One OSRM `table` request for the nearest eligible providers, cached, 60 s cool-down after a failure | One round trip (~1.2 s) instead of one per provider; a dead routing server costs one timeout per minute, not one per search. |
+| Ranking components normalised against fixed bounds (not min-max over candidates) | A provider's score does not depend on who else is eligible; one candidate is not automatically "perfect". Weights are configurable and normalised. |
+| ETAs always reported as estimates, with their basis | OSRM has no live traffic and providers are simulated. |
+| ZIP codes geocoded with a structured `postalcode` query | Free-text "01089" can match house numbers or roads. |
+| Out-of-area places never offered for confirmation | The agent cannot book a simulated provider for a place outside the demo region. |
+| GPS link: random single-use token bound to the call, strict-CSP page, consent checked from the caller's words | A phone call has no GPS. The link shares a position only when the caller taps Share and the browser grants permission. |
+| Caller's full number read from Twilio's call record when texting | The full number is never stored by RescueRoute. |
 | Nominatim with 1 request/s, identifying User-Agent, cache, `countrycodes`, viewbox bias | Usage policy of the public server; results sorted by distance to the service region. |
 | Synthetic providers generated deterministically around a configurable region | Reproducible demos; every provider name carries "(simulated)". |
 | `tzdata` pinned | Windows and slim images have no IANA time zone database for provider opening hours. |

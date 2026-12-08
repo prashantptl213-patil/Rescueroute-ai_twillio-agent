@@ -25,7 +25,8 @@ from app.agent.state import (
 from app.agent.workflow import derive_stage
 from app.services.geo import estimate_road, haversine_km
 from app.services.geocoding import GeocodingError, NominatimGeocoder
-from app.services.providers import WEIGHTS, ProviderCatalog, generate_demo_providers
+from app.services.matching import ProviderMatcher, RankingWeights
+from app.services.providers import ProviderCatalog, generate_demo_providers
 from app.tools.context import ToolContext, ToolServices
 from app.tools.definitions import build_registry
 from app.tools.executor import ToolExecutor
@@ -49,6 +50,9 @@ SPEC_TOOLS = {
     "cancel_booking",
     "send_sms_confirmation",
     "request_human_handoff",
+    # Phase 7: consented GPS location sharing
+    "send_location_link",
+    "check_shared_location",
 }
 
 
@@ -63,6 +67,9 @@ class FakeGeocoder:
         if self.error:
             raise GeocodingError("down")
         return self.candidates
+
+    async def reverse(self, latitude: float, longitude: float) -> str | None:
+        return "Shared Point Road, Springfield, MA"
 
 
 def _candidate(cid: str = "L1", lat: float = 42.1015, lon: float = -72.5898) -> LocationCandidate:
@@ -404,20 +411,22 @@ def test_provider_generation_is_deterministic_and_labelled() -> None:
     )
 
 
-def test_matching_excludes_ineligible_and_ranks_best_first() -> None:
+async def test_matching_excludes_ineligible_and_ranks_best_first() -> None:
     settings = make_settings()
     catalog = ProviderCatalog(generate_demo_providers(settings))
+    matcher = ProviderMatcher(catalog, None, RankingWeights.from_settings(settings), routing_candidates=50)
     now = datetime(2026, 12, 8, 15, 0, tzinfo=UTC)  # 10:00 in Massachusetts
     lat, lon = settings.demo_region_lat, settings.demo_region_lon
-    options = catalog.find(ServiceCategory.BATTERY, lat, lon, now, limit=50)
+    options = await matcher.find(ServiceCategory.BATTERY, lat, lon, now, limit=50)
     assert options
     ids = {o.provider_id for o in options}
     for p in catalog.providers:
         if p.provider_id in ids:
             assert p.available and ServiceCategory.BATTERY in p.services and catalog.free_capacity(p) > 0
     assert [o.score for o in options] == sorted((o.score for o in options), reverse=True)
-    assert abs(sum(WEIGHTS.values()) - 1.0) < 1e-9
-    far = catalog.find(ServiceCategory.BATTERY, lat + 5, lon, now)  # ~550 km away
+    weights = RankingWeights.from_settings(settings)
+    assert abs(weights.eta + weights.distance + weights.rating + weights.affordability - 1.0) < 1e-9
+    far = await matcher.find(ServiceCategory.BATTERY, lat + 5, lon, now)  # ~550 km away
     assert far == []
 
 

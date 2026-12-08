@@ -58,6 +58,10 @@ python -m scripts.check_env   # prints variable names only, never values
 | `QUOTE_TTL_SECONDS` | `300` | How long a quote can be confirmed and booked. |
 | `TOOL_TIMEOUT_SECONDS` | `8` | Default time limit for one tool call. |
 | `CALLER_RATE_LIMIT`, `CALLER_RATE_WINDOW_SECONDS` | `6`, `600` | Calls accepted from one phone number per window; extra callers hear a short message with the emergency number. |
+| `SERVICE_AREA_MARGIN_KM` | `25` | Places farther than the region radius plus this margin are outside the service area. |
+| `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CANDIDATES` | `4`, `10` | OSRM time limit (then estimates for 60 s); nearest eligible providers routed and ranked. |
+| `RANKING_WEIGHT_ETA`, `RANKING_WEIGHT_DISTANCE`, `RANKING_WEIGHT_RATING`, `RANKING_WEIGHT_AFFORDABILITY` | `0.40`, `0.25`, `0.20`, `0.15` | Provider ranking weights; normalised to sum to 1. |
+| `LOCATION_LINK_TTL_SECONDS` | `900` | How long a GPS location-sharing link works. |
 | `ALEMBIC_DATABASE_URL` | unset | Optional: run migrations against a different database than `DATABASE_URL`. |
 | `TEST_DATABASE_URL` | `postgresql+asyncpg://…/rescue_test` | Database used by the test suite; created and migrated automatically. |
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |

@@ -157,8 +157,14 @@ async def media_stream(websocket: WebSocket) -> None:
         reason = await bridge.run()
     finally:
         await registry.unregister(start.call_sid)
-        # Shielded: a server shutdown must not lose the call record half-way.
-        await asyncio.shield(archive_finished_call(app_state, calls, start.call_sid, bridge.workflow_state, reason))
+        # Shielded and tracked: shutdown waits for it before closing PostgreSQL and Redis.
+        archive = asyncio.create_task(
+            archive_finished_call(app_state, calls, start.call_sid, bridge.workflow_state, reason), name="call_archive"
+        )
+        pending: set[asyncio.Task[None]] = getattr(app_state, "pending_archives", set())
+        pending.add(archive)
+        archive.add_done_callback(pending.discard)
+        await asyncio.shield(archive)
 
     if reason == "handoff" and settings.human_handoff_number:
         log.info("stream.handoff")

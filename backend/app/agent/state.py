@@ -67,6 +67,11 @@ class LocationCandidate(BaseModel):
     longitude: float
     kind: str | None = None
     importance: float | None = None
+    # "exact" (address or point), "street", or "area" (town, ZIP code): area-level matches need more detail.
+    precision: str = "exact"
+    distance_from_region_km: float | None = None
+    source: str = "geocoded"  # "geocoded" or "gps_link"
+    accuracy_m: float | None = None  # GPS accuracy reported by the caller's phone
 
 
 class ConfirmedLocation(BaseModel):
@@ -86,6 +91,8 @@ class ProviderOption(BaseModel):
     rating: float
     estimated_price: float
     score: float
+    # Normalised component scores in [0, 1] (higher is better), for transparency in the dashboard.
+    components: dict[str, float] = Field(default_factory=dict)
 
 
 class Quote(BaseModel):

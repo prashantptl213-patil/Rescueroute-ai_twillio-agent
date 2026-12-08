@@ -6,6 +6,7 @@ no side effects (tests build apps with explicit settings).
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,6 +21,7 @@ from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
 from app.services.geocoding import Geocoder
+from app.services.routing import Router
 from app.tools.setup import build_agent_tools
 from app.utils.logging import configure_logging, get_logger
 from app.voice.call_bridge import LiveSessionFactory
@@ -48,6 +50,7 @@ def create_app(
     live_factory: LiveSessionFactory | None = None,
     call_redirector: CallRedirector | None = None,
     geocoder: Geocoder | None = None,
+    router: Router | None = None,
     enable_tools: bool = True,
 ) -> FastAPI:
     settings = settings or get_settings()
@@ -63,8 +66,9 @@ def create_app(
         if getattr(app.state, "live_factory", None) is None:
             app.state.live_factory = default_live_factory(settings)
         app.state.events = EventPublisher(app.state.redis)
+        app.state.pending_archives = set()
         app.state.tools = (
-            await build_agent_tools(settings, app.state.redis, app.state.database, geocoder=geocoder)
+            await build_agent_tools(settings, app.state.redis, app.state.database, geocoder=geocoder, router=router)
             if enable_tools
             else None
         )
@@ -81,6 +85,8 @@ def create_app(
         finally:
             # End live calls first so callers hear a message instead of dead air.
             await app.state.call_registry.shutdown()
+            if app.state.pending_archives:  # let finished calls reach PostgreSQL first
+                await asyncio.wait(app.state.pending_archives, timeout=15)
             if app.state.tools is not None:
                 await app.state.tools.aclose()
             await app.state.redis.aclose()

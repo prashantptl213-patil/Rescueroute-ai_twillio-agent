@@ -147,7 +147,7 @@ def test_tool_calls_run_and_responses_go_to_the_right_ids() -> None:
     session = fake.sessions[0]
     config = session.config
     names = {d.name for d in config.tools[0].function_declarations}
-    assert "create_booking" in names and len(names) == 16
+    assert "create_booking" in names and len(names) == 18
     assert "Tool rules" in str(config.system_instruction)
     by_id = {r.id: r.response for r in session.tool_responses}
     assert by_id["fc-1"]["ok"] and by_id["fc-1"]["result"]["status"] == "safe"
