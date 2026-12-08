@@ -13,8 +13,8 @@
 | 6 | PostgreSQL and Redis | ✅ Complete (simulated call with real Gemini stored in PostgreSQL) | 2026-12-08 |
 | 7 | Location intelligence and provider matching | ✅ Complete (live Nominatim/OSRM; GPS link not yet on a real phone) | 2026-12-08 |
 | 8 | Booking and dispatch management | ✅ Complete (simulated call → booking → simulated dispatch to COMPLETED) | 2026-12-08 |
-| 9 | SMS notifications and human handoff | ⏳ Next | |
-| 10 | Next.js live dashboard | Pending | |
+| 9 | SMS notifications and human handoff | 🟡 Implemented and tested; real SMS and transfer not yet run (SMS disabled, trial account) | 2026-12-08 |
+| 10 | Next.js live dashboard | ⏳ Next | |
 | 11 | Security, reliability and production hardening | Pending | |
 | 12 | Testing and evaluation | Pending | |
 | 13 | Deployment and hackathon submission | Pending | |
@@ -92,6 +92,12 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Migration `45ff79d6de32` | Applied by the container at start-up |
 | `booking_sim.py` + `dispatch_check.py` (real Gemini, container) | 10 of 10 + 4 of 4: RR-HTYDGK CONFIRMED → ASSIGNED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED by the simulator; operator API refuses requests without the token; completed booking cannot be cancelled (409) |
 | Incident | The first version of `dispatch_check.py` cancelled the still-active booking RR-CSNH6E with its "cancel after completion" probe. The script was fixed to probe only COMPLETED bookings. |
+### Phase 9 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 216 passed, 0 failed, 0 skipped (61 s) |
+| Container | Migration head `2c1f3e7eb40c`; `/sms/status` and `/voice/handoff-whisper/*` refuse unsigned requests (403) |
+| Real SMS / real transfer | Not yet performed: needs `ENABLE_SMS=true`, `ENABLE_HUMAN_HANDOFF=true` and verified numbers on the trial account |
 
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.

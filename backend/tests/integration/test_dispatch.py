@@ -24,7 +24,7 @@ from app.services.dispatch import DispatchService, DispatchSimulator
 from app.tools.definitions import build_registry, normalise_reference
 from app.tools.executor import ToolExecutor
 from app.utils.privacy import caller_key
-from tests.conftest import TEST_DATABASE_URL, make_settings
+from tests.conftest import make_settings
 from tests.integration.test_health import services_up
 from tests.integration.test_persistence import make_quote, provider_with_capacity, ready_state, yes
 from tests.integration.test_voice_webhook import _redis_hash
@@ -34,17 +34,6 @@ from tests.unit.test_tools import make_ctx
 pytestmark = [pytest.mark.integration, services_up]
 
 TOKEN = "operator-token-" + "x" * 32
-
-
-@pytest.fixture
-async def db():
-    from app.database.repositories.providers import seed_providers
-    from app.services.providers import generate_demo_providers
-
-    database = Database(TEST_DATABASE_URL)
-    await seed_providers(database.sessionmaker, generate_demo_providers(make_settings()))
-    yield database
-    await database.dispose()
 
 
 async def booked(db: Database, *, caller: str | None = None) -> tuple[PgBookingStore, str, CallState]:

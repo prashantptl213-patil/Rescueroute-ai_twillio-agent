@@ -353,6 +353,11 @@ class PgBookingStore:
         assert updated is not None  # noqa: S101
         return updated
 
+    async def enable_sms_updates(self, reference: str) -> None:
+        """The caller agreed to texts: later status changes of this booking are texted too."""
+        async with self._sessions() as session, session.begin():
+            await session.execute(update(m.Booking).where(m.Booking.reference == reference).values(sms_updates=True))
+
     async def get_for_caller(self, reference: str, caller_key: str | None) -> Booking | None:
         """The booking only if it was made from the same phone number (keyed hash), else None."""
         if not caller_key:

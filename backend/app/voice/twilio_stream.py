@@ -24,11 +24,13 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from twilio.request_validator import SIGNATURE_HEADER, SIGNATURE_SETTINGS_HEADER
 
 from app.config import Settings
+from app.database.repositories.audit import record_audit
 from app.utils.logging import get_logger
 from app.voice.call_archive import archive_finished_call
 from app.voice.call_bridge import CallBridge, LiveSessionFactory, StreamStart
 from app.voice.call_control import CallRedirector
 from app.voice.call_lifecycle import CallLifecycleStore
+from app.voice.handoff import handoff_summary, store_whisper
 from app.voice.session_manager import CallLimitReachedError, CallSessionRegistry
 from app.voice.twilio_signature import is_valid_signature
 from app.voice.twiml import (
@@ -169,10 +171,13 @@ async def media_stream(websocket: WebSocket) -> None:
         await asyncio.shield(archive)
 
     if reason == "handoff" and settings.human_handoff_number:
-        log.info("stream.handoff")
-        await redirect_call(
-            settings, start.call_sid, str(handoff_twiml(settings.human_handoff_number, settings.twilio_phone_number))
+        whisper_url = await prepare_handoff(app_state, settings, start.call_sid, bridge.workflow_state)
+        transferred = await redirect_call(
+            settings,
+            start.call_sid,
+            str(handoff_twiml(settings.human_handoff_number, settings.twilio_phone_number, whisper_url)),
         )
+        log.info("stream.handoff", transferred=transferred)
     else:
         exit_twiml = _EXIT_TWIML.get(reason) or (_EXIT_TWIML["gemini_closed"] if reason.startswith("error:") else None)
         if exit_twiml is not None:
@@ -184,3 +189,27 @@ async def media_stream(websocket: WebSocket) -> None:
 async def _close(websocket: WebSocket, code: int = 1000) -> None:
     with suppress(RuntimeError, WebSocketDisconnect):
         await websocket.close(code=code)
+
+
+async def prepare_handoff(app_state: Any, settings: Settings, call_sid: str, state: Any) -> str | None:
+    """Store the summary for the human agent's whisper and record the handoff (event, audit). Best effort."""
+    summary = handoff_summary(state, getattr(state, "handoff_reason", None))
+    whisper_url = None
+    try:
+        token = await store_whisper(app_state.redis, summary)
+        whisper_url = f"{settings.public_origin}/voice/handoff-whisper/{token}" if settings.public_origin else None
+    except Exception as exc:  # noqa: BLE001 - transfer anyway, without the whisper
+        log.warning("handoff.whisper_store_failed", error_type=type(exc).__name__)
+    events = getattr(app_state, "events", None)
+    if events is not None:
+        await events.publish("call.handoff", call_sid=call_sid, summary=summary)
+    database = getattr(app_state, "database", None)
+    if database is not None:
+        try:
+            await record_audit(
+                database.sessionmaker, actor="agent", action="call.handoff", entity_type="call", entity_id=call_sid,
+                details={"summary": summary},
+            )  # fmt: skip
+        except Exception as exc:  # noqa: BLE001
+            log.warning("handoff.audit_failed", error_type=type(exc).__name__)
+    return whisper_url

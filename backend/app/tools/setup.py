@@ -19,6 +19,7 @@ from app.services.dispatch import DispatchService
 from app.services.geocoding import Geocoder, NominatimGeocoder
 from app.services.location_link import LocationLinks
 from app.services.matching import RankingWeights
+from app.services.notifications import NotificationService
 from app.services.providers import ProviderCatalog, generate_demo_providers
 from app.services.routing import OsrmRouter, Router
 from app.services.sms import SmsSender, TwilioSmsSender
@@ -101,6 +102,7 @@ async def build_agent_tools(
         bookings=bookings,
         events=events,
         dispatch=DispatchService(bookings, events) if isinstance(bookings, PgBookingStore) else None,
+        notifications=None,  # set below: it needs the SMS sender
         router=router or OsrmRouter(settings),
         links=LocationLinks(
             redis, link_ttl_seconds=settings.location_link_ttl_seconds, session_ttl_seconds=settings.session_ttl_seconds
@@ -109,6 +111,9 @@ async def build_agent_tools(
         weights=RankingWeights.from_settings(settings),
         routing_candidates=settings.routing_candidates,
     )
+    services.notifications = NotificationService(database.sessionmaker, services.sms, events)
+    if services.dispatch is not None:
+        services.dispatch.listeners.append(services.notifications.notify_status)
     tools = AgentTools(
         executor=ToolExecutor(build_registry()),
         services=services,

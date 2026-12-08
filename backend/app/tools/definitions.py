@@ -37,6 +37,7 @@ from app.services.bookings import (
 )
 from app.services.geo import haversine_km
 from app.services.geocoding import GeocodingError
+from app.services.notifications import confirmation_text
 from app.services.sms import SmsError
 from app.tools.context import ToolContext
 from app.tools.registry import NoArgs, ToolArgs, ToolError, ToolRegistry, ToolSpec
@@ -624,19 +625,47 @@ async def send_sms_confirmation(args: SmsArgs, ctx: ToolContext) -> dict[str, An
             "instruction": "Only send a text if the caller clearly says yes to it. Ask them, or move on.",
         }
     ctx.state.sms_consent = True
-    if not ctx.settings.enable_sms:
+    notifications = ctx.services.notifications
+    booking = await ctx.services.bookings.get(ctx.state.booking_reference)
+    if not ctx.settings.enable_sms or notifications is None or not notifications.enabled:
         return {
             "performed": False,
             "sent": False,
             "reason": "sms_disabled",
             "instruction": "Text messages are not available on this line. Repeat the booking reference slowly instead.",
         }
-    # Phase 9 sends through Twilio Messaging with delivery callbacks.
+    if booking is None or booking.call_sid != ctx.state.call_sid:
+        raise ToolError("no_booking", "There is no booking on this call to text.")
+    result = await notifications.send(
+        kind="booking_confirmation",
+        call_sid=ctx.state.call_sid,
+        body=confirmation_text(
+            reference=booking.reference,
+            service=booking.service,
+            provider=booking.provider_name,
+            price=booking.price,
+            currency=booking.currency,
+            eta_minutes=booking.eta_minutes,
+        ),
+        idempotency_key=f"sms:booking_confirmation:{booking.reference}",
+        booking_reference=booking.reference,
+    )
+    if result.status == "failed":
+        return {
+            "performed": False,
+            "sent": False,
+            "reason": "sms_failed",
+            "instruction": "The text could not be sent. Apologise and read the booking reference slowly instead.",
+        }
+    enable_updates = getattr(ctx.services.bookings, "enable_sms_updates", None)
+    if enable_updates is not None:
+        await enable_updates(booking.reference)
     return {
-        "performed": False,
-        "sent": False,
-        "reason": "sms_not_available_yet",
-        "instruction": "Repeat the booking reference instead.",
+        "sent": True,
+        "delivery_confirmed": result.status == "delivered",
+        "status": result.status,
+        "instruction": "Tell the caller a text is on its way and that they will get updates by text. Do not say it "
+        "was delivered.",
     }
 
 
@@ -654,10 +683,12 @@ async def request_human_handoff(args: HandoffArgs, ctx: ToolContext) -> dict[str
             f"In an emergency the caller should call {settings.emergency_number}.",
         }
     ctx.state.handoff_requested = True
+    ctx.state.handoff_reason = args.reason
     ctx.request_end("handoff")
     return {
         "available": True,
-        "instruction": "Tell the caller in one sentence that you are transferring them to a person now.",
+        "instruction": "Tell the caller in one sentence that you are transferring them to a person now and that "
+        "their details will be passed on. Do not say emergency services have been contacted.",
     }
 
 
@@ -699,20 +730,33 @@ async def send_location_link(args: LocationLinkArgs, ctx: ToolContext) -> dict[s
         f"RescueRoute (demo): tap to share your location once with your call: {origin}/l/{token} "
         f"Link expires in {minutes} min. Reply STOP to opt out."
     )
-    try:
-        sent = await sms.send_to_caller(ctx.state.call_sid, body)
-    except SmsError:
-        return {
-            "performed": False,
-            "sent": False,
-            "reason": "sms_failed",
-            "instruction": "The text could not be sent. Apologise and ask for a landmark, cross street or ZIP code.",
-        }
+    failed = {
+        "performed": False,
+        "sent": False,
+        "reason": "sms_failed",
+        "instruction": "The text could not be sent. Apologise and ask for a landmark, cross street or ZIP code.",
+    }
+    notifications = ctx.services.notifications
+    if notifications is not None:  # logged, idempotent, delivery-tracked
+        result = await notifications.send(
+            kind="location_link",
+            call_sid=ctx.state.call_sid,
+            body=body,
+            idempotency_key=f"sms:location_link:{ctx.state.call_sid}:{token[:12]}",
+        )
+        if result.status == "failed":
+            return failed
+        message_status = result.status
+    else:
+        try:
+            message_status = (await sms.send_to_caller(ctx.state.call_sid, body)).status
+        except SmsError:
+            return failed
     ctx.state.sms_consent = True
     return {
         "sent": True,
         "delivery_confirmed": False,
-        "message_status": sent.status,
+        "message_status": message_status,
         "instruction": "Tell the caller a text is on its way: open the link and tap Share. Then check for the shared "
         "location. Do not say it was delivered.",
     }

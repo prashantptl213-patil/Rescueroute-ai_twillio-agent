@@ -145,6 +145,7 @@ class CallState(BaseModel):
     linked_booking_reference: str | None = None
     sms_consent: bool = False
     handoff_requested: bool = False
+    handoff_reason: str | None = None
     updated_at: float = Field(default_factory=time.time)
 
     @property

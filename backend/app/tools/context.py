@@ -15,6 +15,7 @@ from app.services.dispatch import DispatchService
 from app.services.geocoding import Geocoder
 from app.services.location_link import LocationLinks
 from app.services.matching import ProviderMatcher, RankingWeights
+from app.services.notifications import NotificationService
 from app.services.providers import ProviderCatalog
 from app.services.routing import Router
 from app.services.sms import SmsSender
@@ -36,6 +37,7 @@ class ToolServices:
     )
     routing_candidates: int = 10
     dispatch: DispatchService | None = None  # status changes with events and notifications
+    notifications: NotificationService | None = None  # SMS log, idempotency, delivery status
 
     @property
     def matcher(self) -> ProviderMatcher:

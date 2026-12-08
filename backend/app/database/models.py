@@ -283,6 +283,8 @@ class Booking(UpdatedMixin, Base):
     cancel_reason: Mapped[str | None] = mapped_column(String(200))
     simulated: Mapped[bool] = mapped_column(Boolean, default=True)
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The caller agreed to text updates (confirmation SMS consent); status changes are then texted.
+    sms_updates: Mapped[bool] = mapped_column(Boolean, server_default="false", default=False)
 
     history: Mapped[list[BookingStatusHistory]] = relationship(
         back_populates="booking", cascade="all, delete-orphan", order_by="BookingStatusHistory.created_at"

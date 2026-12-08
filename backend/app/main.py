@@ -79,6 +79,7 @@ def create_app(
             if app.state.tools is not None and app.state.tools.services.dispatch is not None
             else DispatchService(PgBookingStore(app.state.database.sessionmaker), app.state.events)
         )
+        app.state.notifications = app.state.tools.services.notifications if app.state.tools is not None else None
         app.state.dispatch_simulator = None
         if settings.dispatch_simulation:
             app.state.dispatch_simulator = DispatchSimulator(

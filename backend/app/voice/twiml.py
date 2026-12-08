@@ -84,10 +84,15 @@ HANDOFF_FAILED_MESSAGE = (
 )
 
 
-def handoff_twiml(number: str, caller_id: str | None = None) -> VoiceResponse:
-    """Transfer the caller to a human; if nobody answers, say so instead of dropping the call."""
+def handoff_twiml(number: str, caller_id: str | None = None, whisper_url: str | None = None) -> VoiceResponse:
+    """Transfer the caller to a human; if nobody answers, say so instead of dropping the call.
+
+    ``whisper_url`` is played to the person answering (a call summary) before the caller is connected.
+    """
     response = VoiceResponse()
-    response.dial(number, caller_id=caller_id, timeout=25)
+    response.say("Connecting you to a member of our team now. Please stay on the line.", language=LANGUAGE)
+    dial = response.dial(caller_id=caller_id, timeout=25)
+    dial.number(number, url=whisper_url) if whisper_url else dial.number(number)
     response.say(HANDOFF_FAILED_MESSAGE, language=LANGUAGE)
     response.hangup()
     return response
