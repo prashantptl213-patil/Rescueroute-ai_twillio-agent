@@ -43,7 +43,9 @@ class TwilioSmsSender:
 
     async def send_to_caller(self, call_sid: str, body: str) -> SentMessage:
         def _send() -> SentMessage:
-            to = self._client.calls(call_sid).fetch().from_
+            record = self._client.calls(call_sid).fetch()
+            # On a call we placed (outbound trigger) the person is "to"; on an incoming call, "from".
+            to = record.to if str(record.direction or "").startswith("outbound") else record.from_
             if not to or not to.startswith("+"):
                 raise SmsError("caller number not available")
             kwargs = {"to": to, "from_": self._from, "body": body}

@@ -31,6 +31,11 @@ Environment = Literal["development", "test", "staging", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
+def is_e164(value: str) -> bool:
+    digits = value[1:]
+    return value.startswith("+") and digits.isdigit() and 8 <= len(digits) <= 15
+
+
 class Settings(BaseSettings):
     """Typed view of the process environment."""
 
@@ -126,6 +131,11 @@ class Settings(BaseSettings):
     enable_sms: bool = False
     enable_human_handoff: bool = False
     human_handoff_number: str | None = None
+    # Outbound trigger: the system rings a phone and connects it to the agent (for callers who cannot
+    # dial the Twilio number, for example an international call). Only numbers on the allowlist can be
+    # rung, so a leaked operator token cannot be used to call premium-rate numbers.
+    enable_outbound_calls: bool = False
+    outbound_call_allowlist: str = ""  # comma-separated E.164 numbers
     max_call_duration_seconds: int = Field(default=600, ge=30, le=3600)
     # Calls beyond this are answered with a "lines busy" message (per backend process).
     max_concurrent_calls: int = Field(default=10, ge=1, le=500)
@@ -212,9 +222,16 @@ class Settings(BaseSettings):
     @classmethod
     def _e164(cls, value: str | None) -> str | None:
         if value is not None:
-            digits = value[1:]
-            if not (value.startswith("+") and digits.isdigit() and 8 <= len(digits) <= 15):
+            if not is_e164(value):
                 raise ValueError("phone numbers must use E.164 format, for example +15551234567")
+        return value
+
+    @field_validator("outbound_call_allowlist")
+    @classmethod
+    def _allowlist(cls, value: str) -> str:
+        bad = [n for n in (x.strip() for x in value.split(",")) if n and not is_e164(n)]
+        if bad:
+            raise ValueError("OUTBOUND_CALL_ALLOWLIST must list E.164 numbers, for example +15551234567,+919812345678")
         return value
 
     @field_validator("dashboard_token")
@@ -236,6 +253,8 @@ class Settings(BaseSettings):
                 raise ValueError(f"{self.app_env} requires: {', '.join(sorted(set(missing)))}")
             if self.public_base_url and self.public_base_url.scheme != "https":
                 raise ValueError("PUBLIC_BASE_URL must use https outside development")
+        if self.enable_outbound_calls and not self.outbound_numbers:
+            raise ValueError("ENABLE_OUTBOUND_CALLS=true requires OUTBOUND_CALL_ALLOWLIST")
         if self.enable_human_handoff and not self.human_handoff_number:
             raise ValueError("ENABLE_HUMAN_HANDOFF=true requires HUMAN_HANDOFF_NUMBER")
         if sum(self.ranking_weights.values()) <= 0:
@@ -243,6 +262,12 @@ class Settings(BaseSettings):
         return self
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def outbound_numbers(self) -> frozenset[str]:
+        """The numbers the outbound trigger may ring (validated E.164)."""
+        numbers = {n.strip() for n in self.outbound_call_allowlist.split(",") if n.strip()}
+        return frozenset(n for n in numbers if is_e164(n))
+
     @property
     def identity_pepper(self) -> bytes:
         """Secret used for keyed hashes of caller numbers."""

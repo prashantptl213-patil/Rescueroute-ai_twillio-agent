@@ -142,7 +142,8 @@ def test_instructions_without_tools_forbid_inventing() -> None:
     assert "cannot look up providers" in text
     assert "Never invent providers" in text
     assert "simulated" in text
-    assert "local emergency number" in text
+    assert "local emergency number" in text and "call 911" in text  # the number itself is spoken
+    assert "call 112" in build_system_instruction(demo_mode=True, tools_enabled=False, emergency_number="112")
 
 
 def test_instructions_with_tools_and_no_demo() -> None:
@@ -236,6 +237,14 @@ async def test_api_error_on_connect_becomes_safe_error() -> None:
         async with GeminiLiveSession(FakeClient(connect_error=error), "m", types.LiveConnectConfig()):
             pass
     assert "AIza" not in str(info.value)
+
+
+async def test_rejection_reason_is_kept_for_operators() -> None:
+    body = {"error": {"code": 1011, "status": None, "message": "Your project has exceeded its monthly spending cap."}}
+    error = genai_errors.APIError(1011, body)
+    with pytest.raises(GeminiLiveError, match=r"1011 .*monthly spending cap"):
+        async with GeminiLiveSession(FakeClient(connect_error=error), "m", types.LiveConnectConfig()):
+            pass
 
 
 async def test_network_error_on_connect_becomes_safe_error() -> None:

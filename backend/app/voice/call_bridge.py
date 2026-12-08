@@ -318,7 +318,11 @@ class CallBridge:
     async def _run_gemini(self) -> str:
         """Connect to Gemini, and reconnect with the resumption handle when it goes away."""
         tools_enabled = self._tool_runner is not None
-        instruction = build_system_instruction(demo_mode=self._settings.demo_mode, tools_enabled=tools_enabled)
+        instruction = build_system_instruction(
+            demo_mode=self._settings.demo_mode,
+            tools_enabled=tools_enabled,
+            emergency_number=self._settings.emergency_number,
+        )
         declarations = self._tools.executor.registry.gemini_tools() if self._tools and tools_enabled else None
         connected_once = False
         while True:

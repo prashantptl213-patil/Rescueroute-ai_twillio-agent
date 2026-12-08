@@ -270,6 +270,37 @@ def test_concurrent_call_limit() -> None:
             ws.send_text(stop_message())
 
 
+def test_two_simultaneous_calls_are_isolated() -> None:
+    """Phase 12: two live calls at once each get their own Gemini session, audio and transcript."""
+    from tests.integration.test_voice_webhook import _transcript
+
+    fake = FakeLiveFactory()
+    client, settings, _ = make_client(fake, max_concurrent_calls=2)
+    first, second = new_call_sid(), new_call_sid()
+    with client:
+        token_a = answer_call(client, settings, first)
+        token_b = answer_call(client, settings, second)
+        with (
+            client.websocket_connect("/ws/media", headers=ws_headers()) as ws_a,
+            client.websocket_connect("/ws/media", headers=ws_headers()) as ws_b,
+        ):
+            for message in start_messages(first, token_a, stream_sid="MZ" + "a" * 32):
+                ws_a.send_text(message)
+            for message in start_messages(second, token_b, stream_sid="MZ" + "b" * 32):
+                ws_b.send_text(message)
+            greeting_a = receive_until(ws_a, lambda m: m["event"] == "media")
+            greeting_b = receive_until(ws_b, lambda m: m["event"] == "media")
+            assert greeting_a[-1]["streamSid"] == "MZ" + "a" * 32
+            assert greeting_b[-1]["streamSid"] == "MZ" + "b" * 32
+            assert len(fake.sessions) == 2 and fake.sessions[0] is not fake.sessions[1]
+            ws_a.send_text(stop_message())
+            ws_b.send_text(stop_message())
+        for call_sid in (first, second):
+            entries = _transcript(call_sid)
+            assert entries and all(entry["role"] in ("agent", "caller") for entry in entries)
+    assert all(session.closed for session in fake.sessions)
+
+
 # --------------------------------------------------------------------------- failures
 
 

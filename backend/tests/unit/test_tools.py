@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import itertools
 import json
 import time
 from datetime import UTC, datetime
@@ -23,10 +25,12 @@ from app.agent.state import (
     WorkflowStage,
 )
 from app.agent.workflow import derive_stage
+from app.database.models import BOOKING_STATUSES
+from app.services.bookings import ACTIVE_STATUSES, TRANSITIONS
 from app.services.geo import estimate_road, haversine_km
 from app.services.geocoding import GeocodingError, NominatimGeocoder
 from app.services.matching import ProviderMatcher, RankingWeights
-from app.services.providers import ProviderCatalog, generate_demo_providers
+from app.services.providers import BASE_PRICE, ProviderCatalog, generate_demo_providers
 from app.tools.context import ToolContext, ToolServices
 from app.tools.definitions import build_registry
 from app.tools.executor import ToolExecutor
@@ -527,6 +531,32 @@ async def test_geocoder_retries_fast_failures_once_but_not_timeouts() -> None:
     assert len(refused) == 2
 
 
+async def test_geocoder_retries_with_the_filler_removed() -> None:
+    from app.services.geocoding import simplify_query
+
+    assert simplify_query("parking lot of the Holyoke Mall in Holyoke, Massachusetts") == (
+        "Holyoke Mall, Holyoke, Massachusetts"
+    )
+    assert simplify_query("I'm at Union Station in Springfield.") == "Union Station, Springfield"
+    assert simplify_query("Main Street, Springfield") == "Main Street, Springfield"
+
+    queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = request.url.params["q"]
+        queries.append(query)
+        if not query.startswith("Union Station,"):  # like Nominatim: the sentence form finds nothing
+            return httpx.Response(200, json=[])
+        row = {"lat": "42.106", "lon": "-72.593", "display_name": "Union Station, Springfield", "type": "station"}
+        return httpx.Response(200, json=[row])
+
+    geocoder = NominatimGeocoder(make_settings(), client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    found = await geocoder.search("Union Station in Springfield, Massachusetts")
+    assert [c.label for c in found] == ["Union Station, Springfield"]
+    assert queries == ["Union Station in Springfield, Massachusetts", "Union Station, Springfield, Massachusetts"]
+    assert await geocoder.search("Union Station in Springfield, Massachusetts") == found and len(queries) == 2  # cached
+
+
 async def test_sms_consent_must_come_from_the_caller() -> None:
     ctx = make_ctx()
     executor = ToolExecutor(build_registry())
@@ -542,3 +572,57 @@ async def test_sms_consent_must_come_from_the_caller() -> None:
     ctx.caller_input.add_speech("Yes please, text me.")
     body = await run(executor, ctx, "send_sms_confirmation", caller_consented=True)
     assert body["result"]["reason"] == "sms_disabled" and ctx.state.sms_consent is True
+
+
+# --------------------------------------------------------------------------- Phase 12: rule tables
+
+
+@pytest.mark.parametrize(
+    ("args", "status"),
+    [
+        ({"caller_safe": True}, "safe"),
+        ({"caller_safe": True, "hazards": ["flat tyre", "dark road"]}, "safe"),
+        ({"caller_safe": False}, "emergency"),
+        ({"caller_safe": True, "injuries": True}, "emergency"),
+        ({"caller_safe": True, "in_live_traffic": True}, "emergency"),
+        ({"caller_safe": True, "hazards": ["fuel leak"]}, "emergency"),
+        ({"caller_safe": True, "hazards": ["small Fire under the hood"]}, "emergency"),
+        ({"caller_safe": True, "hazards": ["minor collision"]}, "emergency"),
+    ],
+)
+async def test_safety_rules(args: dict, status: str) -> None:
+    ctx = make_ctx()
+    body = await run(ToolExecutor(build_registry()), ctx, "check_safety", **args)
+    assert body["result"]["status"] == status
+    assert body["result"]["can_continue_booking"] is (status == "safe")
+    expected = SafetyStatus.SAFE if status == "safe" else SafetyStatus.UNSAFE
+    assert ctx.state.safety is expected
+
+
+def test_quote_price_calculation() -> None:
+    base = generate_demo_providers(make_settings())[0]
+    provider = dataclasses.replace(base, base_price_factor=1.1, price_per_km=2.0)
+    # 85 * 1.1 + 2 * 12 = 117.5 -> rounded to a multiple of 5
+    assert provider.price_for(ServiceCategory.BATTERY, 12.0) == 120.0
+    assert provider.price_for(ServiceCategory.TOWING, 0.0) == 130.0  # 120 * 1.1 = 132
+    for service in ServiceCategory:
+        near = provider.price_for(service, 1.0)
+        far = provider.price_for(service, 30.0)
+        assert near % 5 == 0 and far % 5 == 0
+        assert near >= BASE_PRICE[service] * 1.1 - 2.5 and far > near
+
+
+def test_booking_status_transitions() -> None:
+    assert set(TRANSITIONS) == set(BOOKING_STATUSES)
+    for source, targets in TRANSITIONS.items():
+        assert targets <= set(BOOKING_STATUSES), source
+    # The dispatch lifecycle is a single forward path.
+    path = ["CONFIRMED", "ASSIGNED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "COMPLETED"]
+    for here, there in itertools.pairwise(path):
+        assert there in TRANSITIONS[here]
+        assert here not in TRANSITIONS[there], "no going backwards"
+    # Terminal statuses are final; work in progress can fail but not be cancelled.
+    for terminal in ("COMPLETED", "CANCELLED", "FAILED"):
+        assert TRANSITIONS[terminal] == set()
+    assert "CANCELLED" not in TRANSITIONS["IN_PROGRESS"]
+    assert all("CANCELLED" in TRANSITIONS[s] for s in ACTIVE_STATUSES if s != "IN_PROGRESS")

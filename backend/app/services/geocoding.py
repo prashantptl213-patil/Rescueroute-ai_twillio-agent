@@ -58,6 +58,24 @@ class Geocoder(Protocol):
     async def reverse(self, latitude: float, longitude: float) -> str | None: ...
 
 
+_LEADING_FILLER = re.compile(
+    r"^\s*(?:(?:i'?m|i am|we'?re|we are|my car is|the car is)\s+)?(?:(?:stuck|parked|stranded|broken down)\s+)?"
+    r"(?:(?:at|in|on|near|by|outside|behind|next to|in front of|across from|opposite)\s+)?(?:the\s+)?"
+    r"(?:(?:parking (?:lot|garage|area)|car park|entrance|exit|front|back|side|corner)\s+(?:of|at|for)\s+(?:the\s+)?)?",
+    re.IGNORECASE,
+)
+
+
+def simplify_query(query: str) -> str:
+    """Drop the sentence around a place name.
+
+    Example: "I'm in the parking lot of the Holyoke Mall in Holyoke, MA." becomes "Holyoke Mall, Holyoke, MA".
+    """
+    text = _LEADING_FILLER.sub("", query.strip().rstrip(".!?"))
+    text = re.sub(r"\s+(?:in|at|near|by)\s+", ", ", text, flags=re.IGNORECASE)
+    return re.sub(r"\s*,\s*(,\s*)+", ", ", text).strip(" ,")
+
+
 class NominatimGeocoder:
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self._base = str(settings.geocoding_base_url).rstrip("/")
@@ -114,6 +132,20 @@ class NominatimGeocoder:
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
+        candidates = await self._search_once(query)
+        if not candidates:
+            # Callers describe places in sentences ("the parking lot of the Holyoke Mall in Holyoke"),
+            # which free-text search often misses; try once more with the filler removed.
+            simpler = simplify_query(query)
+            if simpler and simpler.lower() != key:
+                log.info("geocoding.simplified_retry")
+                candidates = await self._search_once(simpler)
+        self._cache[key] = candidates
+        if len(self._cache) > CACHE_SIZE:
+            self._cache.popitem(last=False)
+        return candidates
+
+    async def _search_once(self, query: str) -> list[LocationCandidate]:
         params: dict[str, str | int] = {
             "format": "jsonv2",
             "limit": 5,
@@ -152,9 +184,6 @@ class NominatimGeocoder:
         candidates.sort(key=lambda c: c.distance_from_region_km or 0.0)
         candidates = [c.model_copy(update={"candidate_id": f"L{i + 1}"}) for i, c in enumerate(candidates)]
         candidates = candidates[:MAX_CANDIDATES]
-        self._cache[key] = candidates
-        if len(self._cache) > CACHE_SIZE:
-            self._cache.popitem(last=False)
         log.info("geocoding.search", results=len(candidates))
         return candidates
 

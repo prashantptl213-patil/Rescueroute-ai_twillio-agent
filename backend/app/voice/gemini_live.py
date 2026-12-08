@@ -13,6 +13,7 @@ Audio formats (Live API docs, checked 2026-12-08):
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -28,6 +29,8 @@ from app.config import Settings
 from app.utils.logging import get_logger
 
 log = get_logger("app.voice.gemini")
+# API keys (AIza...) and key=/token= parameters that an error message might echo back.
+_KEY_LIKE = re.compile(r"AIza[0-9A-Za-z_\-]*|\b(key|token|access_token)=\S+", re.IGNORECASE)
 
 INPUT_SAMPLE_RATE = 16_000
 OUTPUT_SAMPLE_RATE = 24_000
@@ -273,7 +276,12 @@ class GeminiLiveSession:
         try:
             self._session = await self._connect_cm.__aenter__()
         except genai_errors.APIError as exc:
-            raise GeminiLiveError(f"Gemini Live rejected the session: {exc.code} {exc.status}") from exc
+            # Google's reason (quota, spending cap, unknown model...) is what an operator needs to act on.
+            # Anything that looks like a key is removed first: it must never reach the logs.
+            reason = _KEY_LIKE.sub("[redacted]", " ".join(str(exc.message or "").split()))[:160]
+            raise GeminiLiveError(
+                f"Gemini Live rejected the session: {exc.code} {exc.status} {reason}".rstrip()
+            ) from exc
         except Exception as exc:
             raise GeminiLiveError(f"Could not connect to Gemini Live: {type(exc).__name__}") from exc
         self.connect_latency_ms = round((time.perf_counter() - started) * 1000, 1)

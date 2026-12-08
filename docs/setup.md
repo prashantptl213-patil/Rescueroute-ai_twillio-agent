@@ -70,10 +70,15 @@ python -m scripts.check_env   # prints variable names only, never values
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |
+| `ENABLE_OUTBOUND_CALLS`, `OUTBOUND_CALL_ALLOWLIST` | `false`, empty | Outbound trigger: the system rings an allowlisted phone and connects it to the agent (`python -m scripts.call_me +91…`). For callers who cannot dial the Twilio number, such as an international call. Only listed numbers (comma-separated E.164) can be rung. On a Twilio trial they must also be verified, and the destination country must be allowed under Voice Geographic Permissions. |
 | `MAX_CALL_DURATION_SECONDS` | `600` | Hard limit per call (30 to 3600). It also limits cost. |
 | `CALL_WRAP_UP_SECONDS` | `45` | The agent is asked to summarise and say goodbye this long before the time limit. |
 | `INACTIVITY_PROMPT_SECONDS`, `INACTIVITY_MAX_PROMPTS` | `12`, `2` | When neither side speaks for this long the agent checks in; after this many check-ins it says goodbye and the call ends. |
 | `SESSION_TTL_SECONDS` | `3600` | How long Redis keeps call session state. |
+| `MAX_CALLS_PER_DAY`, `MAX_SMS_PER_DAY` | `200`, `50` | Daily cost budgets (UTC days). Later callers hear "lines busy"; later texts are logged as failed (`daily_limit`). `0` = no limit. |
+| `DATA_RETENTION_DAYS` | `30` | Transcripts and personal details from older calls are removed daily. `0` keeps everything (development only). |
+| `OPERATOR_AUTH_FAILURE_LIMIT`, `OPERATOR_AUTH_FAILURE_WINDOW_SECONDS` | `20`, `600` | Wrong dashboard tokens allowed per client address and window before 429. |
+| `SLOW_QUERY_MS` | `250` | Database statements slower than this are logged (SQL text only). |
 | `NEXT_PUBLIC_API_BASE_URL` | Backend URL as seen by the browser | Inlined into the JavaScript bundle **at build time**. Never put secrets here. |
 
 > Use `127.0.0.1`, not `localhost`, in `DATABASE_URL` and `REDIS_URL`. On Windows `localhost` resolves to IPv6 `::1` first; Docker publishes these ports on IPv4 only, so every new connection waits about 2 seconds before falling back (measured: 2064 ms vs 12 ms).
@@ -149,7 +154,7 @@ cd backend
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
-uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers --forwarded-allow-ips '*'
 ```
 
 Backend, Linux/macOS:
@@ -159,7 +164,7 @@ cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers --forwarded-allow-ips '*'
 ```
 
 If the Docker backend container is running, stop it first (`docker compose stop backend`), because both use port 8000.
@@ -171,6 +176,33 @@ cd frontend
 npm install
 npm run dev
 ```
+
+### Database migrations
+
+The Docker backend applies migrations at start-up. When running the backend locally, apply them yourself (with the virtual environment active):
+
+```bash
+cd backend
+alembic upgrade head      # create or update the schema
+alembic current           # show the applied revision
+```
+
+The simulated providers (`DEMO_PROVIDER_COUNT`) are generated and stored the first time the backend starts with an empty provider table.
+
+### Redis
+
+Redis needs no setup: the backend creates its keys on demand. To look inside: `docker compose exec redis redis-cli` (database 0; tests use 15).
+
+### Configure Twilio
+
+In the Twilio Console → **Phone Numbers → Manage → Active numbers →** your number → **Voice configuration**:
+
+| Setting | Value |
+|---|---|
+| A call comes in | Webhook, `{PUBLIC_BASE_URL}/voice/incoming`, HTTP POST |
+| Call status changes | `{PUBLIC_BASE_URL}/voice/status`, HTTP POST |
+
+The Media Streams URL is not set in Twilio: the backend returns `wss://…/ws/media` in its TwiML. Each time the tunnel URL changes, update both the webhook and `PUBLIC_BASE_URL`, and restart the backend.
 
 ## 6. Verify
 

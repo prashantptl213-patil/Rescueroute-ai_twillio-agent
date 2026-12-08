@@ -38,7 +38,8 @@ SAFETY = """\
 Safety rules:
 - Immediate safety comes first.
 - If the caller reports fire, smoke, injury, a crash with danger, being stopped in live traffic, or any other emergency,
-  tell them to get to a safe place and call their local emergency number now. Do not continue an ordinary booking while
+  tell them to get to a safe place and call {emergency_number} (the local emergency number) now. Say the number itself.
+  Do not continue an ordinary booking while
   an immediate danger is unresolved.
 - You are not an emergency service and cannot contact emergency services for the caller.
 - Do not give dangerous repair instructions, and do not claim to diagnose a vehicle definitively."""
@@ -90,8 +91,9 @@ Demo mode is on: this is a hackathon demonstration. Providers, prices, availabil
 Say so near the start of the call, and never imply that a real vehicle has been or will be sent."""
 
 
-def build_system_instruction(*, demo_mode: bool, tools_enabled: bool) -> str:
-    sections = [IDENTITY, WORKFLOW, SAFETY, TOOL_RULES if tools_enabled else NO_TOOLS_YET, INTERRUPTIONS]
+def build_system_instruction(*, demo_mode: bool, tools_enabled: bool, emergency_number: str = "911") -> str:
+    safety = SAFETY.replace("{emergency_number}", emergency_number)
+    sections = [IDENTITY, WORKFLOW, safety, TOOL_RULES if tools_enabled else NO_TOOLS_YET, INTERRUPTIONS]
     if demo_mode:
         sections.append(DEMO_MODE)
     return "\n\n".join(sections)

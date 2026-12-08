@@ -64,6 +64,9 @@ async def incoming_call(
     except ValidationError as exc:
         log.error("call.incoming.invalid_params", fields=[".".join(map(str, e["loc"])) for e in exc.errors()])
         return twiml(failure_twiml())
+    if (call.direction or "").startswith("outbound"):
+        # A call we placed (app/api/outbound.py): the person we rang is "To", our number is "From".
+        call = call.model_copy(update={"from_number": call.to_number, "to_number": call.from_number})
 
     structlog.contextvars.bind_contextvars(call_sid=call.call_sid)
     log.info(
