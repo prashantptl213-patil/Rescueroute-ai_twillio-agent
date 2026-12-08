@@ -14,15 +14,17 @@ from __future__ import annotations
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from sqlalchemy import update
 from twilio.twiml.voice_response import VoiceResponse
 
 from app.config import Settings
+from app.database import models as m
 from app.dependencies import get_call_registry, get_redis, settings_dependency
 from app.memory.rate_limit import RateLimiter
-from app.schemas.twilio import StatusCallback, VoiceWebhook
+from app.schemas.twilio import TERMINAL_STATUSES, StatusCallback, VoiceWebhook
 from app.utils.logging import get_logger
 from app.utils.privacy import caller_key, mask_phone
 from app.voice.call_lifecycle import CallLifecycleStore
@@ -117,8 +119,21 @@ async def _within_rate_limit(redis: Redis, settings: Settings, number: str) -> b
         return True
 
 
+async def _store_final_status(request: Request, call_sid: str, call_status: str) -> None:
+    """Twilio's final status arrives after the call was archived (when its media stream ended)."""
+    database = getattr(request.app.state, "database", None)
+    if database is None:
+        return
+    try:
+        async with database.sessionmaker() as session, session.begin():
+            await session.execute(update(m.Call).where(m.Call.call_sid == call_sid).values(status=call_status))
+    except Exception as exc:  # noqa: BLE001 - the Redis lifecycle already holds the status
+        log.warning("call.final_status_store_failed", error_type=type(exc).__name__)
+
+
 @router.post("/status", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
 async def call_status(
+    request: Request,
     form: TwilioForm,
     calls: Annotated[CallLifecycleStore, Depends(lifecycle_store)],
 ) -> Response:
@@ -144,4 +159,14 @@ async def call_status(
         sequence=callback.sequence_number,
         applied=applied,
     )
+    if applied and callback.call_status in TERMINAL_STATUSES:
+        await _store_final_status(request, callback.call_sid, callback.call_status)
+    events = getattr(request.app.state, "events", None)
+    if applied and events is not None:
+        await events.publish(
+            "call.status",
+            call_sid=callback.call_sid,
+            status=callback.call_status,
+            duration_seconds=callback.call_duration,
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

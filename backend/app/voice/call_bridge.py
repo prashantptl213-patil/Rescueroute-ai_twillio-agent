@@ -704,6 +704,9 @@ class CallBridge:
             return
         try:
             await self._calls.append_transcript(self.call_sid, role, text)
+            events = self._tools.services.events if self._tools is not None else None
+            if events is not None:
+                await events.publish("call.transcript", call_sid=self.call_sid, role=role, text=text)
         except Exception as exc:  # noqa: BLE001 - storage problems must not break the call
             log.warning("bridge.transcript_store_failed", error_type=type(exc).__name__)
 

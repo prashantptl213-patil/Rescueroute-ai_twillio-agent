@@ -127,7 +127,7 @@ def create_app(
         allow_origins=[o.strip() for o in settings.frontend_origin.split(",") if o.strip()],
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
     )
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
