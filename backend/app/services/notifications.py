@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -26,6 +27,7 @@ from app.database import models as m
 from app.events.publisher import EventPublisher
 from app.services.bookings import Booking
 from app.services.sms import SmsError, SmsSender
+from app.utils.budget import take_daily
 from app.utils.logging import get_logger
 
 log = get_logger("app.services.notifications")
@@ -60,10 +62,15 @@ class NotificationService:
         sessionmaker: async_sessionmaker[AsyncSession],
         sms: SmsSender | None,
         events: EventPublisher | None = None,
+        *,
+        redis: Redis | None = None,
+        daily_limit: int = 0,
     ) -> None:
         self._sessions = sessionmaker
         self.sms = sms
         self._events = events
+        self._redis = redis
+        self._daily_limit = daily_limit
 
     @property
     def enabled(self) -> bool:
@@ -110,6 +117,10 @@ class NotificationService:
         if self.sms is None:
             await self._finish(notification_id, "failed", error="sms_disabled")
             return NotificationResult("failed", False, None, "sms_disabled")
+        if not await self._within_daily_budget():
+            await self._finish(notification_id, "failed", error="daily_limit")
+            await self._publish(kind, call_sid, booking_reference, "failed")
+            return NotificationResult("failed", False, None, "daily_limit")
         try:
             sent = await self.sms.send_to_caller(call_sid, body)
         except SmsError as exc:
@@ -120,6 +131,18 @@ class NotificationService:
         await self._finish(notification_id, status, message_sid=sent.sid)
         await self._publish(kind, call_sid, booking_reference, status)
         return NotificationResult(status, False, sent.sid)
+
+    async def _within_daily_budget(self) -> bool:
+        if self._redis is None:
+            return True
+        try:
+            allowed = await take_daily(self._redis, "sms", self._daily_limit)
+        except Exception as exc:  # noqa: BLE001 - fail closed: every text costs money
+            log.warning("sms.budget_unavailable", error_type=type(exc).__name__)
+            return False
+        if not allowed:
+            log.warning("sms.daily_budget_reached", limit=self._daily_limit)
+        return allowed
 
     async def _finish(
         self, notification_id: object, status: str, *, message_sid: str | None = None, error: str | None = None

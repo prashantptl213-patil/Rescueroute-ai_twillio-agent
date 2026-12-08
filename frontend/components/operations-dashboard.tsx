@@ -80,6 +80,8 @@ type Analytics = {
     response_latency_p95_ms: number | null;
     first_audio_ms: number | null;
     interruptions_per_call: number | null;
+    interruption_clear_ms: number | null;
+    gemini_connect_ms: number | null;
   };
   tools: { tool: string; calls: number; failures: number; average_ms: number }[];
   providers: { total: number; available: number };
@@ -690,7 +692,11 @@ export function OperationsDashboard() {
                   <Metric label="First agent audio" value={stats.voice.first_audio_ms == null ? "—" : `${Math.round(stats.voice.first_audio_ms)} ms`} />
                   <Metric label="Completion rate" value={stats.bookings.total ? `${Math.round(((stats.bookings.by_status.COMPLETED ?? 0) / stats.bookings.total) * 100)}%` : "—"} />
                 </section>
-                <p className="text-xs text-zinc-500">Voice figures are averages over the last {stats.voice.calls_measured} measured calls.</p>
+                <p className="text-xs text-zinc-500">
+                  Voice figures are averages over the last {stats.voice.calls_measured} measured calls.
+                  Gemini connect {stats.voice.gemini_connect_ms == null ? "—" : `${Math.round(stats.voice.gemini_connect_ms)} ms`} ·
+                  interruption to playback stop {stats.voice.interruption_clear_ms == null ? "—" : `${stats.voice.interruption_clear_ms} ms`} (sent to Twilio).
+                </p>
                 <p className="text-sm text-zinc-500">
                   Average call {stats.calls.average_duration_seconds === null ? "—" : `${Math.round(stats.calls.average_duration_seconds)} s`} ·
                   average quoted ETA {stats.bookings.average_eta_minutes ?? "—"} min · average price {stats.bookings.average_price ?? "—"} (simulated)

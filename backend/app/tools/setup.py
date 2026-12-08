@@ -111,7 +111,9 @@ async def build_agent_tools(
         weights=RankingWeights.from_settings(settings),
         routing_candidates=settings.routing_candidates,
     )
-    services.notifications = NotificationService(database.sessionmaker, services.sms, events)
+    services.notifications = NotificationService(
+        database.sessionmaker, services.sms, events, redis=redis, daily_limit=settings.max_sms_per_day
+    )
     if services.dispatch is not None:
         services.dispatch.listeners.append(services.notifications.notify_status)
     tools = AgentTools(

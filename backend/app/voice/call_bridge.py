@@ -156,7 +156,10 @@ class CallMetrics:
     silence_prompts: int = 0
     resumptions: int = 0
     first_audio_ms: float | None = None  # stream start → first agent audio sent to Twilio
+    gemini_connect_ms: float | None = None  # opening the first Gemini Live session
     response_latencies_ms: list[float] = field(default_factory=list)
+    # Interruption detected → "clear" written to Twilio's socket (playback stops at Twilio's end).
+    interruption_clear_ms: list[float] = field(default_factory=list)
 
     def summary(self, inbound_convert_us: float) -> dict[str, Any]:
         lat = sorted(self.response_latencies_ms)
@@ -173,6 +176,10 @@ class CallMetrics:
             "silence_prompts": self.silence_prompts,
             "resumptions": self.resumptions,
             "first_audio_ms": self.first_audio_ms,
+            "gemini_connect_ms": self.gemini_connect_ms,
+            "interruption_clear_median_ms": (
+                round(statistics.median(self.interruption_clear_ms), 1) if self.interruption_clear_ms else None
+            ),
             "response_latency_median_ms": round(statistics.median(lat)) if lat else None,
             "response_latency_p95_ms": round(lat[min(len(lat) - 1, int(len(lat) * 0.95))]) if lat else None,
             "inbound_convert_avg_us": round(inbound_convert_us, 1),
@@ -197,6 +204,7 @@ class CallBridge:
         self._ws = websocket
         self._settings = settings
         self._live_factory = live_factory
+        self._clear_requested_at: float | None = None
         self._calls = calls
         self._tools = tools
         self._caller = caller
@@ -320,11 +328,13 @@ class CallBridge:
                 tools=declarations,
                 resumption_handle=self._resume_handle,
             )
+            connect_started = time.monotonic()
             try:
                 async with self._live_factory(config) as live:
                     self._live = live
                     if not connected_once:
                         connected_once = True
+                        self.metrics.gemini_connect_ms = round((time.monotonic() - connect_started) * 1000, 1)
                         await self._record(stage="conversation", stream_sid=self.stream_sid)
                         await live.send_text(OPENING_PROMPT)
                     else:
@@ -579,6 +589,7 @@ class CallBridge:
             dropped += 1
         self._outbound.reset()
         self._playback.barge_in()
+        self._clear_requested_at = time.monotonic()
         await self._queue({"event": "clear", "streamSid": self.stream_sid})
         self.metrics.interruptions += 1
         log.info("bridge.interrupted", source=source, dropped_messages=dropped)
@@ -593,6 +604,9 @@ class CallBridge:
                 await self._ws.send_text(json.dumps(message))
             except (WebSocketDisconnect, RuntimeError):
                 return "websocket_closed"
+            if message.get("event") == "clear" and self._clear_requested_at is not None:
+                self.metrics.interruption_clear_ms.append((time.monotonic() - self._clear_requested_at) * 1000)
+                self._clear_requested_at = None
 
     # ------------------------------------------------------------------ silence, wrap-up, ending
 

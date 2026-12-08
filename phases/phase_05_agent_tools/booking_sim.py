@@ -142,6 +142,15 @@ async def main() -> int:
     words = re.sub(r"\b(" + "|".join(numbers) + r")\b", lambda w: str(numbers.index(w.group(1))), words)
     spoken = re.sub(r"[^A-Z0-9]", "", re.sub(r"\b(DASH|HYPHEN)\b", "", words))
     results["agent told the caller the reference"] = reference.replace("-", "") in spoken
+    # Phase 11: the caller is told up front that this is an AI, and before booking that it is simulated.
+    agent_turns = [e["text"] for e in transcript if e["role"] == "agent"]
+    first = agent_turns[0].lower() if agent_turns else ""
+    results["agent disclosed it is an AI in its first turn"] = bool(
+        re.search(r"\b(ai|a\.i\.|artificial intelligence|virtual assistant|automated)\b", first)
+    )
+    results["agent said providers or prices are simulated"] = any(
+        re.search(r"\b(simulated|demonstration|demo)\b", t.lower()) for t in agent_turns
+    )
     print()
     for name, ok in results.items():
         print(f"{'PASS' if ok else 'FAIL'}  {name}")

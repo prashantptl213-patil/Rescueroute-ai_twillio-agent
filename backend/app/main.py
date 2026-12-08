@@ -20,9 +20,11 @@ from app.events.publisher import EventPublisher
 from app.exceptions.handlers import register_exception_handlers
 from app.memory.redis_client import create_redis
 from app.middleware.request_context import RequestContextMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.services.bookings import PgBookingStore
 from app.services.dispatch import DispatchService, DispatchSimulator
 from app.services.geocoding import Geocoder
+from app.services.retention import RetentionService, RetentionTask
 from app.services.routing import Router
 from app.tools.setup import build_agent_tools
 from app.utils.logging import configure_logging, get_logger
@@ -62,7 +64,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Clients connect lazily, so the API still starts (and /health/ready
         # reports the problem) if PostgreSQL or Redis is briefly unavailable.
-        app.state.database = Database(settings.database_url.get_secret_value())
+        app.state.database = Database(settings.database_url.get_secret_value(), slow_query_ms=settings.slow_query_ms)
         app.state.redis = create_redis(settings.redis_url.get_secret_value())
         app.state.call_registry = CallSessionRegistry(settings.max_concurrent_calls)
         if getattr(app.state, "live_factory", None) is None:
@@ -86,6 +88,13 @@ def create_app(
                 settings, app.state.database.sessionmaker, app.state.dispatch, app.state.redis
             )
             app.state.dispatch_simulator.start()
+        app.state.retention = None
+        if settings.data_retention_days > 0:
+            app.state.retention = RetentionTask(
+                RetentionService(app.state.database.sessionmaker, app.state.redis, settings.data_retention_days),
+                app.state.redis,
+            )
+            app.state.retention.start()
         log.info(
             "app.startup",
             environment=settings.app_env,
@@ -101,6 +110,8 @@ def create_app(
             await app.state.call_registry.shutdown()
             if app.state.dispatch_simulator is not None:
                 await app.state.dispatch_simulator.aclose()
+            if app.state.retention is not None:
+                await app.state.retention.aclose()
             if app.state.pending_archives:  # let finished calls reach PostgreSQL first
                 await asyncio.wait(app.state.pending_archives, timeout=15)
             if app.state.tools is not None:
@@ -128,6 +139,10 @@ def create_app(
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Last-Event-ID"],
+    )
+    app.add_middleware(
+        SecurityHeadersMiddleware,
+        hsts=settings.public_base_url is not None and settings.public_base_url.scheme == "https",
     )
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)

@@ -491,6 +491,42 @@ async def test_nominatim_geocoder_parses_sorts_caches_and_fails_safely() -> None
         await broken.search("anything")
 
 
+async def test_geocoder_retries_fast_failures_once_but_not_timeouts() -> None:
+    settings = make_settings()
+    calls: list[str] = []
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        calls.append("flaky")
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, json=[])
+
+    geocoder = NominatimGeocoder(settings, client=httpx.AsyncClient(transport=httpx.MockTransport(flaky)))
+    assert await geocoder.search("first try fails") == [] and len(calls) == 2
+
+    timeouts: list[str] = []
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        timeouts.append("x")
+        raise httpx.ReadTimeout("slow", request=request)
+
+    stalled = NominatimGeocoder(settings, client=httpx.AsyncClient(transport=httpx.MockTransport(slow)))
+    with pytest.raises(GeocodingError):
+        await stalled.search("never answers")
+    assert len(timeouts) == 1  # a timeout already used the time budget: no second attempt
+
+    refused: list[str] = []
+
+    def down(request: httpx.Request) -> httpx.Response:
+        refused.append("x")
+        raise httpx.ConnectError("refused", request=request)
+
+    offline = NominatimGeocoder(settings, client=httpx.AsyncClient(transport=httpx.MockTransport(down)))
+    with pytest.raises(GeocodingError):
+        await offline.search("offline")
+    assert len(refused) == 2
+
+
 async def test_sms_consent_must_come_from_the_caller() -> None:
     ctx = make_ctx()
     executor = ToolExecutor(build_registry())

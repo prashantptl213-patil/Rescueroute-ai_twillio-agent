@@ -25,6 +25,7 @@ from app.database import models as m
 from app.dependencies import get_call_registry, get_redis, settings_dependency
 from app.memory.rate_limit import RateLimiter
 from app.schemas.twilio import TERMINAL_STATUSES, StatusCallback, VoiceWebhook
+from app.utils.budget import take_daily
 from app.utils.logging import get_logger
 from app.utils.privacy import caller_key, mask_phone
 from app.voice.call_lifecycle import CallLifecycleStore
@@ -96,6 +97,9 @@ async def incoming_call(
     if settings.google_api_key is None:
         log.error("call.gemini_not_configured")
         return twiml(failure_twiml())
+    if not await _within_daily_budget(redis, settings):
+        log.warning("call.daily_budget_reached", limit=settings.max_calls_per_day)
+        return twiml(busy_twiml())
     try:
         token = await calls.issue_stream_token(call.call_sid)
     except Exception as exc:  # noqa: BLE001 - without a token the stream cannot be admitted
@@ -129,6 +133,14 @@ async def _store_final_status(request: Request, call_sid: str, call_status: str)
             await session.execute(update(m.Call).where(m.Call.call_sid == call_sid).values(status=call_status))
     except Exception as exc:  # noqa: BLE001 - the Redis lifecycle already holds the status
         log.warning("call.final_status_store_failed", error_type=type(exc).__name__)
+
+
+async def _within_daily_budget(redis: Redis, settings: Settings) -> bool:
+    try:
+        return await take_daily(redis, "calls", settings.max_calls_per_day)
+    except Exception as exc:  # noqa: BLE001 - fail open: never refuse a caller because Redis hiccuped
+        log.warning("call.budget_unavailable", error_type=type(exc).__name__)
+        return True
 
 
 @router.post("/status", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

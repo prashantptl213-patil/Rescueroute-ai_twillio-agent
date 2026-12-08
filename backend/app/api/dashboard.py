@@ -357,6 +357,8 @@ async def _voice_metrics(session: AsyncSession, recent: int = 200) -> dict[str, 
         "response_latency_p95_ms": _mean(values("response_latency_p95_ms")),
         "first_audio_ms": _mean(values("first_audio_ms")),
         "interruptions_per_call": _mean(values("interruptions")),
+        "interruption_clear_ms": _mean(values("interruption_clear_median_ms")),
+        "gemini_connect_ms": _mean(values("gemini_connect_ms")),
     }
 
 

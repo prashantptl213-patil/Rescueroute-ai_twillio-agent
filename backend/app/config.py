@@ -140,6 +140,19 @@ class Settings(BaseSettings):
     inactivity_max_prompts: int = Field(default=2, ge=1, le=5)
     session_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
 
+    # --- Cost controls, retention and hardening (Phase 11) ----------------------
+    # Calls answered per UTC day across all replicas; later callers hear a short message (0 = no limit).
+    max_calls_per_day: int = Field(default=200, ge=0, le=100_000)
+    # Texts sent per UTC day; later texts are recorded as failed with "daily_limit" (0 = no limit).
+    max_sms_per_day: int = Field(default=50, ge=0, le=100_000)
+    # Personal data from calls older than this is removed (0 = keep everything; development only).
+    data_retention_days: int = Field(default=30, ge=0, le=3650)
+    # Failed operator-token attempts allowed per client address and window before answering 429.
+    operator_auth_failure_limit: int = Field(default=20, ge=1, le=10_000)
+    operator_auth_failure_window_seconds: int = Field(default=600, ge=10, le=86_400)
+    # Database statements slower than this are logged (without parameters).
+    slow_query_ms: int = Field(default=250, ge=1, le=60_000)
+
     # ------------------------------------------------------------------ validators
     @field_validator("log_level", mode="before")
     @classmethod

@@ -328,6 +328,13 @@ def test_malformed_messages_are_ignored_then_stream_closed() -> None:
 
 
 def test_interruption_sends_clear_and_drops_stale_audio() -> None:
+    import time
+
+    import redis
+
+    from app.voice.call_lifecycle import call_key
+    from tests.conftest import TEST_REDIS_URL
+
     script = [
         AudioOut(agent_audio(0.1)),
         Interrupted(),
@@ -338,6 +345,7 @@ def test_interruption_sends_clear_and_drops_stale_audio() -> None:
     fake = FakeLiveFactory(script=script)
     client, settings, _ = make_client(fake)
     call_sid = new_call_sid()
+    store = redis.Redis.from_url(TEST_REDIS_URL, decode_responses=True)
     with client:
         token = answer_call(client, settings, call_sid)
         with client.websocket_connect("/ws/media", headers=ws_headers()) as ws:
@@ -346,8 +354,16 @@ def test_interruption_sends_clear_and_drops_stale_audio() -> None:
             messages = receive_until(ws, lambda m: m["event"] == "clear", limit=20)
             after = receive_n(ws, 2)
             ws.send_text(stop_message())
+            # Leaving this block cancels the server side in the test client, so wait for the final record here.
+            deadline = time.monotonic() + 5
+            while store.hget(call_key(call_sid), "stage") != "ended" and time.monotonic() < deadline:
+                time.sleep(0.05)
+        stored = store.hgetall(call_key(call_sid))
     assert messages[-1] == {"event": "clear", "streamSid": "MZ" + "0" * 32}
     assert all(m["event"] == "media" for m in after)
+    # Phase 11: the latency of handling the interruption and of opening Gemini is recorded with the call.
+    assert float(stored["m_interruption_clear_median_ms"]) >= 0
+    assert float(stored["m_gemini_connect_ms"]) >= 0 and stored["m_interruptions"] == "1"
 
 
 def test_token_appears_only_in_twiml_parameter() -> None:

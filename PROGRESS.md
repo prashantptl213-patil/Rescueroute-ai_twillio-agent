@@ -15,8 +15,8 @@
 | 8 | Booking and dispatch management | ✅ Complete (simulated call → booking → simulated dispatch to COMPLETED) | 2026-12-08 |
 | 9 | SMS notifications and human handoff | 🟡 Implemented and tested; real SMS and transfer not yet run (SMS disabled, trial account) | 2026-12-08 |
 | 10 | Next.js live dashboard | ✅ Complete (SSE instead of WebSocket; see phase README) | 2026-12-08 |
-| 11 | Security, reliability and production hardening | ⏳ Next | |
-| 12 | Testing and evaluation | Pending | |
+| 11 | Security, reliability and production hardening | ✅ Complete | 2026-12-08 |
+| 12 | Testing and evaluation | ⏳ Next | |
 | 13 | Deployment and hackathon submission | Pending | |
 
 ## Test results
@@ -105,6 +105,12 @@ Twilio number +1 413 408 6230 (trial account) configured: voice URL `POST {PUBLI
 | Frontend | `tsc`, `eslint`, `next build` clean |
 | Live stream | booking_sim (real Gemini) → RR-82NBHS: call, transcript, tool, booking and simulator status events arrived live; one SSE connection held 90 s after the timeout fix |
 | Browser | Headless Chrome: all tabs render, live status, 18 map tiles, 122 markers, no console errors (screenshots in `phases/phase_10_dashboard/screenshots/`) |
+### Phase 11 (2026-12-08)
+| Suite | Result |
+|---|---|
+| Backend `pytest` | 231 passed, 0 failed, 0 skipped (75 s) |
+| Live container | Security headers present; retention ran (0 rows); 20 wrong tokens → 429, right token still accepted |
+| booking_sim (real Gemini) | 12/12 including new AI-disclosure checks (RR-5J2F6Q) |
 
 ## Known issues
 - The Twilio account is a trial: only verified caller IDs can call, calls begin with a trial notice, and SMS can only reach verified numbers.

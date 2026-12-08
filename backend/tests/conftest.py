@@ -31,6 +31,13 @@ def make_settings(**overrides: object) -> Settings:
         "caller_rate_limit": 1000,
         # The simulator would move other tests' bookings along; dispatch tests drive it directly.
         "dispatch_simulation": False,
+        # Daily budgets would accumulate across test runs in the test Redis; budget tests set their own.
+        "max_calls_per_day": 0,
+        "max_sms_per_day": 0,
+        # Several suites send wrong operator tokens on purpose; the throttle test sets its own limit.
+        "operator_auth_failure_limit": 10_000,
+        # The retention task would run in every test app; retention tests call the service directly.
+        "data_retention_days": 0,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

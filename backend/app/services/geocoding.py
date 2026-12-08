@@ -25,6 +25,8 @@ from app.utils.logging import get_logger
 log = get_logger("app.services.geocoding")
 
 MIN_INTERVAL_S = 1.0
+RETRY_ATTEMPTS = 2
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
 CACHE_SIZE = 256
 MAX_CANDIDATES = 3
 # A US ZIP code (optionally ZIP+4) or a short alphanumeric postcode, said on its own.
@@ -81,19 +83,31 @@ class NominatimGeocoder:
         return self._client
 
     async def _get(self, path: str, params: dict[str, str | int]) -> httpx.Response:
-        async with self._lock:  # one request at a time, at most one per second
-            wait = MIN_INTERVAL_S - (time.monotonic() - self._last_request)
-            if wait > 0:
-                await asyncio.sleep(wait)
-            try:
-                response = await self._http().get(self._base + path, params=params)
-            except httpx.HTTPError as exc:
-                raise GeocodingError(type(exc).__name__) from exc
-            finally:
-                self._last_request = time.monotonic()
-        if response.status_code != 200:
-            raise GeocodingError(f"HTTP {response.status_code}")
-        return response
+        # A search is a read, so one retry is safe. Only fast failures are retried: a timed-out
+        # request already used most of the tool's time budget, and a second one would overrun it.
+        for attempt in range(1, RETRY_ATTEMPTS + 1):
+            async with self._lock:  # one request at a time, at most one per second (also the backoff)
+                wait = MIN_INTERVAL_S - (time.monotonic() - self._last_request)
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                try:
+                    response = await self._http().get(self._base + path, params=params)
+                except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                    if attempt < RETRY_ATTEMPTS:
+                        log.info("geocode.retry", reason=type(exc).__name__)
+                        continue
+                    raise GeocodingError(type(exc).__name__) from exc
+                except httpx.HTTPError as exc:
+                    raise GeocodingError(type(exc).__name__) from exc
+                finally:
+                    self._last_request = time.monotonic()
+            if response.status_code in RETRY_STATUSES and attempt < RETRY_ATTEMPTS:
+                log.info("geocode.retry", reason=f"HTTP {response.status_code}")
+                continue
+            if response.status_code != 200:
+                raise GeocodingError(f"HTTP {response.status_code}")
+            return response
+        raise AssertionError("unreachable")  # pragma: no cover
 
     async def search(self, query: str) -> list[LocationCandidate]:
         key = " ".join(query.lower().split())
