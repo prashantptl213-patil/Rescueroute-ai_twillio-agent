@@ -117,6 +117,18 @@ class CallLifecycleStore:
             {"call_sid": callback.call_sid, "duration_seconds": callback.call_duration},
         )
 
+    async def record_web_call(self, call_sid: str) -> bool:
+        """Record a browser call (no phone number, no Twilio). It counts as answered at once."""
+        return await self._apply_status(
+            call_sid,
+            "in-progress",
+            {"call_sid": call_sid, "direction": "web", "from_masked": "Web caller", "to": "web"},
+        )
+
+    async def mark_finished(self, call_sid: str, status: str = "completed") -> bool:
+        """Final status for a call that gets no Twilio status callback (browser calls)."""
+        return await self._apply_status(call_sid, status, {"call_sid": call_sid})
+
     async def get(self, call_sid: str) -> dict[str, str] | None:
         data = await self._redis.hgetall(call_key(call_sid))
         return data or None

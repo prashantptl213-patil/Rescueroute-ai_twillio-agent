@@ -28,6 +28,14 @@ The backend serves an interactive OpenAPI reference at `/docs` (Swagger UI) and 
 | POST | `/voice/handoff-whisper/{token}` | TwiML whispered to the human agent before a transferred call is connected (case summary). |
 | POST | `/sms/status` | SMS delivery status callback; updates the notification log. |
 
+## Browser calls (public)
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/web-calls/config` | | `enabled`, `access_code_required`, `max_seconds`, `demo_region`, `phone_number` |
+| POST | `/api/web-calls` | `{"access_code": "..."}` (only when one is set) | 201 with `call_sid`, a single-use `token`, the WebSocket `path` and `max_seconds`. 404 when `ENABLE_WEB_CALLS` is off; 403 for an origin not in `FRONTEND_ORIGIN` or a wrong code; 429 past `WEB_CALL_RATE_LIMIT`; 503 when Gemini is not configured, the line is at capacity, or the daily call budget is spent. |
+| WS | `/ws/web-call` | | The Twilio Media Streams protocol (`connected`, `start` with the token in `customParameters`, `media`, `mark`, `stop`), so the browser runs through the same call bridge as a phone call. The server also sends `transcript`, `progress` (tool running / finished) and a final `ended` event. |
+
 ## Operator API (bearer token)
 
 | Method | Path | Query | Returns |

@@ -28,7 +28,8 @@ Run **one backend instance**. Calls are spread across instances correctly (state
 | `DASHBOARD_TOKEN` | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `CALLER_KEY_SECRET` | Another random value of the same kind |
 | `PUBLIC_BASE_URL` | The backend's URL, for example `https://rescueroute-backend.onrender.com` (no trailing slash) |
-| `FRONTEND_ORIGIN` | The dashboard's URL, for example `https://rescueroute-dashboard.onrender.com` |
+| `FRONTEND_ORIGIN` | The website's URL, for example `https://rescueroute-dashboard.onrender.com`. Browser calls are accepted only from this origin. |
+| `WEB_CALL_ACCESS_CODE` | Recommended on a public site: visitors must enter it before a browser call, so strangers cannot spend your Gemini quota. Share it with the people you want to try the demo. |
 | `NEXT_PUBLIC_API_BASE_URL` (dashboard) | Same as `PUBLIC_BASE_URL` |
 
 Service URLs are known only after the first deploy. If you did not know them in advance, set `PUBLIC_BASE_URL`, `FRONTEND_ORIGIN` and `NEXT_PUBLIC_API_BASE_URL` afterwards, then redeploy both services (the dashboard needs a rebuild because the URL is compiled into it).
@@ -74,7 +75,7 @@ If SMS is enabled (`ENABLE_SMS=true`), delivery callbacks go to `https://<backen
 | `CALLER_RATE_LIMIT` / window | 6 per 10 minutes | Per caller number |
 | `DATA_RETENTION_DAYS` | 30 | Transcripts and personal details removed after this |
 
-Twilio trial accounts can only call and text verified numbers and play a trial notice; upgrade the account for judges to call.
+Twilio trial accounts can only call and text verified numbers and play a trial notice; upgrade the account so anyone can call. A browser call (the website's Live demo) works without either.
 
 ## 6. Other hosts
 

@@ -28,6 +28,8 @@ log = get_logger("app.voice.tools")
 
 SendResponses = Callable[[list[types.FunctionResponse]], Awaitable[None]]
 SendNote = Callable[[str], Awaitable[None]]
+# (tool name, "running" or the outcome status, workflow stage): for live progress on browser calls.
+OnProgress = Callable[[str, str, str], Awaitable[None]]
 
 
 class ToolRunner:
@@ -40,6 +42,7 @@ class ToolRunner:
         send_note: SendNote,
         state_store: CallStateStore | None,
         calls: CallLifecycleStore | None,
+        on_progress: OnProgress | None = None,
     ) -> None:
         self._executor = executor
         self.ctx = ctx
@@ -47,6 +50,7 @@ class ToolRunner:
         self._send_note = send_note
         self._state_store = state_store
         self._calls = calls
+        self._on_progress = on_progress
         self._lock = asyncio.Lock()
         self._cancelled: set[str] = set()
         self._tasks: set[asyncio.Task[None]] = set()
@@ -79,9 +83,11 @@ class ToolRunner:
             for call in calls:
                 if call.id in self._cancelled:
                     continue
+                await self._progress(call.name or "", "running")
                 outcome = await self._executor.execute(call, self.ctx)
                 self.executed += 1
                 await self._persist(call, outcome.status, outcome.duration_ms)
+                await self._progress(call.name or "", outcome.status)
                 if call.id in self._cancelled:
                     # Cancelled while running: say nothing unless something changed.
                     if outcome.side_effect and outcome.status in ("ok", "timeout"):
@@ -93,6 +99,14 @@ class ToolRunner:
                 await self._send_responses(responses)
             except Exception as exc:  # noqa: BLE001 - the session may have just closed
                 log.warning("tools.response_not_delivered", error_type=type(exc).__name__)
+
+    async def _progress(self, name: str, status: str) -> None:
+        if self._on_progress is None:
+            return
+        try:
+            await self._on_progress(name, status, self.ctx.state.stage.value)
+        except Exception as exc:  # noqa: BLE001 - progress display must never affect the call
+            log.debug("tools.progress_failed", error_type=type(exc).__name__)
 
     async def _note_after_cancel(self, name: str, body: dict) -> None:
         note = (

@@ -52,6 +52,10 @@ services:
         value: "false"
       - key: ENABLE_HUMAN_HANDOFF
         value: "false"
+      - key: ENABLE_WEB_CALLS
+        value: "true"
+      - key: WEB_CALL_ACCESS_CODE
+        sync: false
       - key: MAX_CALLS_PER_DAY
         value: "200"
       - key: MAX_SMS_PER_DAY

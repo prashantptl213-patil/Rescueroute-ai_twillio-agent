@@ -6,7 +6,7 @@ RescueRoute AI is tested at four levels. They are kept apart because they prove 
 |---|---|---|---|
 | 1. Unit tests | The code under test | Gemini, Twilio, geocoder, router, SMS (fakes) | `pytest tests/unit` |
 | 2. Integration tests | FastAPI app, PostgreSQL, Redis, WebSocket handling, signatures | Gemini Live (scripted fake session), Twilio (signed fake requests and media frames), SMS | `pytest tests/integration` |
-| 3. Simulated calls and evaluation | **Gemini Live model**, tools, PostgreSQL, Redis, Nominatim, OSRM | The caller (synthetic speech or text) and Twilio's network | Phase simulators; `phases/phase_12_evaluation/eval_runner.py` |
+| 3. Simulated calls and evaluation | **Gemini Live model**, tools, PostgreSQL, Redis, Nominatim, OSRM | The caller (synthetic speech or text) and Twilio's network | Phase simulators; `evaluation/eval_runner.py` |
 | 4. Real telephone tests | Everything, including the phone network | Nothing except the providers | A person calls the Twilio number |
 
 ## 1–2. Automated tests
@@ -57,28 +57,29 @@ GitHub Actions runs all of these, plus both Docker image builds, on every push t
 
 ## 3. Simulated calls with the real model
 
-Each phase from 3 on has a simulator in `phases/phase_XX_*/` that places a call against the running backend over the real Media Streams WebSocket protocol, with synthetic speech (Windows text-to-speech) as the caller and the real Gemini Live model as the agent. For example:
+Each phase from 3 on has a simulator in `docs/build-log/phase_XX_*/` that places a call against the running backend over the real Media Streams WebSocket protocol, with synthetic speech (Windows text-to-speech) as the caller and the real Gemini Live model as the agent. For example:
 
 ```bash
-backend/.venv/Scripts/python phases/phase_05_agent_tools/booking_sim.py   # a complete booking by voice
+backend/.venv/Scripts/python docs/build-log/phase_05_agent_tools/booking_sim.py   # a complete booking by voice
 ```
 
-### Evaluation (Phase 12)
+### Evaluation
 
-`phases/phase_12_evaluation/` holds a dataset of 123 structured scenarios (16 categories) and a runner that plays them against the real Gemini Live model and the real tool layer, with a rule-based simulated caller that sends text. Results and the method are in [phases/phase_12_evaluation/REPORT.md](../phases/phase_12_evaluation/REPORT.md).
+`evaluation/` holds a dataset of 123 structured scenarios (16 categories) and a runner that plays them against the real Gemini Live model and the real tool layer, with a rule-based simulated caller that sends text. After a complete run, `evaluation/publish.py` writes the report to `evaluation/REPORT.md` and the figures shown on the website to `frontend/data/evaluation.json`. It refuses partial runs, so only measured numbers from all scenarios are ever published.
 
 ```bash
-backend/.venv/Scripts/python phases/phase_12_evaluation/scenarios.py             # regenerate scenarios.json
-backend/.venv/Scripts/python phases/phase_12_evaluation/eval_runner.py --concurrency 3
-backend/.venv/Scripts/python phases/phase_12_evaluation/eval_runner.py --only emergency,cancellation
-backend/.venv/Scripts/python phases/phase_12_evaluation/eval_runner.py --resume   # continue an interrupted run
+backend/.venv/Scripts/python evaluation/scenarios.py             # regenerate scenarios.json
+backend/.venv/Scripts/python evaluation/eval_runner.py --concurrency 3
+backend/.venv/Scripts/python evaluation/eval_runner.py --only emergency,cancellation
+backend/.venv/Scripts/python evaluation/eval_runner.py --resume   # continue an interrupted run
+backend/.venv/Scripts/python evaluation/publish.py               # write REPORT.md and the website figures
 ```
 
 It uses a separate database (`rescue_eval`) and Redis database 14, fakes SMS, and cancels its bookings after scoring. Each scenario is one Gemini Live session of up to 18 caller turns; a full run takes over an hour and uses API quota. When Gemini rejects or drops a session, the runner retries the scenario from the start (up to 3 times, after 20, 60 and 120 s) and records every retry.
 
 ## 4. Real telephone tests
 
-See [PROGRESS.md](../PROGRESS.md) for which real-phone tests have been performed. Checklist for a real call:
+See [the build log](build-log/PROGRESS.md) for which real-phone tests have been performed. Checklist for a real call:
 
 1. Backend reachable at `PUBLIC_BASE_URL`; `GET /health/ready` returns 200.
 2. Twilio number's voice webhook set to `{PUBLIC_BASE_URL}/voice/incoming`.
