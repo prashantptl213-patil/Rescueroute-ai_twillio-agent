@@ -15,7 +15,8 @@ RUN pip install -r requirements.txt
 RUN useradd --create-home --uid 10001 app
 COPY --chown=app:app app ./app
 COPY --chown=app:app scripts ./scripts
-COPY --chown=app:app alembic.ini* ./
+COPY --chown=app:app alembic.ini ./
+COPY --chown=app:app migrations ./migrations
 USER app
 
 EXPOSE 8000
@@ -25,4 +26,5 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
 
 # --proxy-headers lets Twilio signature validation see the original https URL
 # behind ngrok or a hosting platform's load balancer.
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Apply database migrations (serialised by an advisory lock), then serve.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'"]

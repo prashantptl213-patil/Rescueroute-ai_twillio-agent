@@ -7,6 +7,7 @@ are skipped when Redis is not reachable.
 from __future__ import annotations
 
 import asyncio
+import json
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from redis.asyncio import Redis
 
 from app.main import create_app
-from app.voice.call_lifecycle import ACTIVE_CALLS_KEY, call_key
+from app.voice.call_lifecycle import ACTIVE_CALLS_KEY, call_key, transcript_key
 from tests.conftest import TEST_REDIS_URL, make_settings
 from tests.integration.test_health import services_up
 from tests.twilio_helpers import (
@@ -59,6 +60,17 @@ def _redis_hash(call_sid: str) -> dict[str, str]:
     return asyncio.run(read())
 
 
+def _transcript(call_sid: str) -> list[dict]:
+    async def read() -> list[dict]:
+        redis = Redis.from_url(TEST_REDIS_URL, decode_responses=True)
+        try:
+            return [json.loads(x) for x in await redis.lrange(transcript_key(call_sid), 0, -1)]
+        finally:
+            await redis.aclose()
+
+    return asyncio.run(read())
+
+
 def _in_active_set(call_sid: str) -> bool:
     async def read() -> bool:
         redis = Redis.from_url(TEST_REDIS_URL, decode_responses=True)
@@ -74,15 +86,25 @@ def _in_active_set(call_sid: str) -> bool:
 
 
 def test_signed_incoming_call_returns_greeting_twiml() -> None:
-    client, settings = _client(redis_url="redis://127.0.0.1:1/0")  # Redis down must not matter
+    # Phase 1 pipeline; Redis being down must not matter.
+    client, settings = _client(voice_pipeline="greeting", redis_url="redis://127.0.0.1:1/0")
     with client:
         r = _post(client, settings, "/voice/incoming", voice_params(new_call_sid()))
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/xml")
     root = ET.fromstring(r.text)  # noqa: S314
     assert root.tag == "Response"
-    assert root.find("Say") is not None
+    assert "reached our server successfully" in r.text
     assert root.find("Hangup") is not None
+
+
+def test_media_stream_pipeline_without_redis_apologises() -> None:
+    # No token can be issued, so the call must not be bridged.
+    client, settings = _client(google_api_key="AIza" + "k" * 35, redis_url="redis://127.0.0.1:1/0")
+    with client:
+        r = _post(client, settings, "/voice/incoming", voice_params(new_call_sid()))
+    assert "technical problem" in r.text
+    assert "<Connect>" not in r.text
 
 
 def test_unsigned_request_rejected() -> None:

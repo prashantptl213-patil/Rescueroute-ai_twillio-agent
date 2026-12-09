@@ -13,20 +13,24 @@ Audio formats (Live API docs, checked 2026-12-08):
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
-from contextlib import AbstractAsyncContextManager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
+from websockets.exceptions import ConnectionClosed
 
 from app.config import Settings
 from app.utils.logging import get_logger
 
 log = get_logger("app.voice.gemini")
+# API keys (AIza...) and key=/token= parameters that an error message might echo back.
+_KEY_LIKE = re.compile(r"AIza[0-9A-Za-z_\-]*|\b(key|token|access_token)=\S+", re.IGNORECASE)
 
 INPUT_SAMPLE_RATE = 16_000
 OUTPUT_SAMPLE_RATE = 24_000
@@ -70,6 +74,16 @@ class TurnComplete:
 
 
 @dataclass(frozen=True, slots=True)
+class SpeechStarted:
+    """Gemini's voice activity detection heard the caller start speaking."""
+
+
+@dataclass(frozen=True, slots=True)
+class SpeechEnded:
+    """Gemini's voice activity detection decided the caller stopped speaking."""
+
+
+@dataclass(frozen=True, slots=True)
 class ToolCallRequest:
     calls: tuple[types.FunctionCall, ...]
 
@@ -95,6 +109,8 @@ class ResumptionHandle:
 
 LiveEvent = (
     AudioOut
+    | SpeechStarted
+    | SpeechEnded
     | InputTranscript
     | OutputTranscript
     | Interrupted
@@ -135,7 +151,28 @@ def build_live_config(
         context_window_compression=types.ContextWindowCompressionConfig(sliding_window=types.SlidingWindow()),
         # Ask for resumption handles so a dropped connection can be resumed (used from Phase 4/11).
         session_resumption=types.SessionResumptionConfig(handle=resumption_handle),
+        realtime_input_config=_realtime_input_config(settings),
         tools=list(tools) if tools else None,
+    )
+
+
+def _realtime_input_config(settings: Settings) -> types.RealtimeInputConfig | None:
+    """Voice activity detection tuning; ``None`` keeps Gemini's defaults.
+
+    Measured 2026-12-08: a 500 ms silence threshold (with either end-of-speech
+    sensitivity) made the agent talk at ordinary sentence pauses, so the
+    default is left alone unless explicitly configured.
+    """
+    if settings.gemini_vad_silence_ms is None and settings.gemini_vad_end_sensitivity is None:
+        return None
+    end = {
+        "high": types.EndSensitivity.END_SENSITIVITY_HIGH,
+        "low": types.EndSensitivity.END_SENSITIVITY_LOW,
+    }.get(settings.gemini_vad_end_sensitivity or "")
+    return types.RealtimeInputConfig(
+        automatic_activity_detection=types.AutomaticActivityDetection(
+            silence_duration_ms=settings.gemini_vad_silence_ms, end_of_speech_sensitivity=end
+        )
     )
 
 
@@ -151,6 +188,13 @@ def create_client(settings: Settings) -> genai.Client:
 def translate(message: types.LiveServerMessage) -> list[LiveEvent]:
     """Convert one server message into zero or more events, in a stable order."""
     events: list[LiveEvent] = []
+    # Sent by default on gemini-4-live (verified 2026-12-08); the earliest barge-in signal.
+    activity = message.voice_activity
+    if activity is not None and activity.voice_activity_type is not None:
+        if activity.voice_activity_type == types.VoiceActivityType.ACTIVITY_START:
+            events.append(SpeechStarted())
+        elif activity.voice_activity_type == types.VoiceActivityType.ACTIVITY_END:
+            events.append(SpeechEnded())
     content = message.server_content
     if content is not None:
         # Interruption first: everything queued before it must be discarded.
@@ -198,6 +242,18 @@ def _duration_seconds(value: Any) -> float | None:
 # --------------------------------------------------------------------------- session
 
 
+# A dropped or refused Live connection surfaces as one of these.
+_CONNECTION_ERRORS = (ConnectionClosed, ConnectionError, genai_errors.APIError)
+
+
+@asynccontextmanager
+async def _connection_errors_as_live_error() -> AsyncIterator[None]:
+    try:
+        yield
+    except _CONNECTION_ERRORS as exc:
+        raise GeminiLiveError(f"Gemini Live connection lost: {type(exc).__name__}") from exc
+
+
 class GeminiLiveSession:
     """One Live connection. Use as ``async with GeminiLiveSession(...) as live:``.
 
@@ -220,7 +276,12 @@ class GeminiLiveSession:
         try:
             self._session = await self._connect_cm.__aenter__()
         except genai_errors.APIError as exc:
-            raise GeminiLiveError(f"Gemini Live rejected the session: {exc.code} {exc.status}") from exc
+            # Google's reason (quota, spending cap, unknown model...) is what an operator needs to act on.
+            # Anything that looks like a key is removed first: it must never reach the logs.
+            reason = _KEY_LIKE.sub("[redacted]", " ".join(str(exc.message or "").split()))[:160]
+            raise GeminiLiveError(
+                f"Gemini Live rejected the session: {exc.code} {exc.status} {reason}".rstrip()
+            ) from exc
         except Exception as exc:
             raise GeminiLiveError(f"Could not connect to Gemini Live: {type(exc).__name__}") from exc
         self.connect_latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -246,24 +307,24 @@ class GeminiLiveSession:
     async def send_audio(self, pcm16k: bytes) -> None:
         """Send caller audio: raw PCM16 mono at 16 kHz, no WAV header."""
         session = self._require_session()
-        async with self._send_lock:
+        async with self._send_lock, _connection_errors_as_live_error():
             await session.send_realtime_input(audio=types.Blob(data=pcm16k, mime_type=INPUT_MIME_TYPE))
 
     async def send_text(self, text: str) -> None:
         """Send a text input (used for the opening prompt and system notices)."""
         session = self._require_session()
-        async with self._send_lock:
+        async with self._send_lock, _connection_errors_as_live_error():
             await session.send_realtime_input(text=text)
 
     async def end_audio_stream(self) -> None:
         """Tell the server the audio stream paused (flushes buffered audio)."""
         session = self._require_session()
-        async with self._send_lock:
+        async with self._send_lock, _connection_errors_as_live_error():
             await session.send_realtime_input(audio_stream_end=True)
 
     async def send_tool_responses(self, responses: Sequence[types.FunctionResponse]) -> None:
         session = self._require_session()
-        async with self._send_lock:
+        async with self._send_lock, _connection_errors_as_live_error():
             await session.send_tool_response(function_responses=list(responses))
 
     async def events(self) -> AsyncIterator[LiveEvent]:
@@ -275,10 +336,13 @@ class GeminiLiveSession:
         session = self._require_session()
         while True:
             received_any = False
-            async for message in session.receive():
-                received_any = True
-                for event in translate(message):
-                    yield event
+            try:
+                async for message in session.receive():
+                    received_any = True
+                    for event in translate(message):
+                        yield event
+            except _CONNECTION_ERRORS as exc:
+                raise GeminiLiveError(f"Gemini Live connection lost: {type(exc).__name__}") from exc
             if not received_any:
                 log.info("gemini.stream_ended")
                 return

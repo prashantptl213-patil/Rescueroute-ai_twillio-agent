@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.database.connection import Database
+from app.voice.session_manager import CallSessionRegistry
 
 
 def settings_dependency(request: Request) -> Settings:
@@ -29,6 +30,10 @@ def get_database(request: Request) -> Database:
 
 def get_redis(request: Request) -> Redis:
     return request.app.state.redis
+
+
+def get_call_registry(request: Request) -> CallSessionRegistry:
+    return request.app.state.call_registry
 
 
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:

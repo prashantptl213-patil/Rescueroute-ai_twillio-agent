@@ -34,11 +34,13 @@ python -m scripts.check_env   # prints variable names only, never values
 | `GOOGLE_API_KEY` | [Google AI Studio → Get API key](https://aistudio.google.com/apikey) | Server-side only. Never put it in a `NEXT_PUBLIC_` variable. |
 | `GEMINI_LIVE_MODEL` | [Gemini models page](https://aistudio.google.com/docs/models) | Default `gemini-4-live` (checked 2026-12-08: the stable Live model with native audio, recommended by Google over `gemini-3.8-live`). Model IDs change; check the page before a demo. |
 | `GEMINI_VOICE` | [Live API capabilities](https://aistudio.google.com/docs/live-api/capabilities) | Default `Kore`. List all voices with `client.voices.list(type_=["prebuilt"])`. |
+| `GEMINI_VAD_SILENCE_MS`, `GEMINI_VAD_END_SENSITIVITY` | You choose | Empty by default (Gemini's own voice activity detection). Measured: 500 ms with either sensitivity made the agent talk at ordinary pauses; 700 ms saved about 190 ms of latency. |
 | `TWILIO_ACCOUNT_SID` | [Twilio Console](https://console.twilio.com) home page, "Account Info" | Starts with `AC`, 34 characters. |
 | `TWILIO_AUTH_TOKEN` | Twilio Console, "Account Info" (click to reveal) | Used to verify that webhooks really come from Twilio. Treat it as a password. |
 | `TWILIO_PHONE_NUMBER` | Twilio Console → Phone Numbers → Manage → Active numbers | E.164 format, for example `+15551234567`. |
 | `TWILIO_WEBHOOK_SHARED_KEY` | Twilio Console → Webhook Signature Settings | Only if your account signs webhooks with HMAC-SHA256. Without it, Twilio signs with the Auth Token. |
-| `VOICE_PIPELINE` | You choose | `greeting` (Phase 1): answer, speak the disclosure and safety notice, hang up. Phase 3 adds `media_stream`. |
+| `VOICE_PIPELINE` | You choose | `media_stream` (default): bridge the call to Gemini Live. `greeting`: the Phase 1 connectivity test (speak, hang up). |
+| `MAX_CONCURRENT_CALLS` | `10` | Per backend process. Further callers hear "all lines are busy". |
 | `PUBLIC_BASE_URL` | Your tunnel or host (section 4) | HTTPS origin only: no path, no trailing slash. Leading and trailing spaces are stripped. |
 | `DASHBOARD_TOKEN` | You generate it (section 3) | At least 32 characters. Protects the dashboard API. |
 | `FRONTEND_ORIGIN` | Where the dashboard runs | Allowed CORS origin. Separate several with commas. |
@@ -48,13 +50,39 @@ python -m scripts.check_env   # prints variable names only, never values
 | `GEOCODING_BASE_URL` | Default public Nominatim | Respect the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second, a real User-Agent, results cached. Use a hosted or self-hosted provider for anything beyond a demo. |
 | `ROUTING_BASE_URL` | Default public OSRM demo server | For demos only; it has no uptime guarantee. |
 | `GEOCODING_USER_AGENT` | You choose | Identifies the app to the geocoder. |
+| `GEOCODING_COUNTRY_CODES` | `us` | Comma-separated ISO country codes that geocoding results are limited to. |
+| `DEMO_REGION_NAME`, `DEMO_REGION_LAT`, `DEMO_REGION_LON`, `DEMO_REGION_RADIUS_KM`, `DEMO_REGION_TIMEZONE` | Springfield, MA | Centre, radius and time zone of the simulated provider network. Pick the area your demo callers describe. |
+| `DEMO_PROVIDER_COUNT` | `120` | Number of synthetic providers (all labelled simulated). |
+| `CURRENCY` | `USD` | ISO 4217 code used in quotes. |
+| `EMERGENCY_NUMBER` | `911` | The number the agent tells callers to dial in an emergency. It never dials it. |
+| `QUOTE_TTL_SECONDS` | `300` | How long a quote can be confirmed and booked. |
+| `TOOL_TIMEOUT_SECONDS` | `8` | Default time limit for one tool call. |
+| `CALLER_RATE_LIMIT`, `CALLER_RATE_WINDOW_SECONDS` | `6`, `600` | Calls accepted from one phone number per window; extra callers hear a short message with the emergency number. |
+| `SERVICE_AREA_MARGIN_KM` | `25` | Places farther than the region radius plus this margin are outside the service area. |
+| `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CANDIDATES` | `4`, `10` | OSRM time limit (then estimates for 60 s); nearest eligible providers routed and ranked. |
+| `RANKING_WEIGHT_ETA`, `RANKING_WEIGHT_DISTANCE`, `RANKING_WEIGHT_RATING`, `RANKING_WEIGHT_AFFORDABILITY` | `0.40`, `0.25`, `0.20`, `0.15` | Provider ranking weights; normalised to sum to 1. |
+| `LOCATION_LINK_TTL_SECONDS` | `900` | How long a GPS location-sharing link works. |
+| `DISPATCH_SIMULATION` | `true` | Simulated providers move bookings along ASSIGNED → EN_ROUTE → ARRIVED → IN_PROGRESS → COMPLETED. |
+| `DISPATCH_STEP_SECONDS`, `DISPATCH_TIME_SCALE` | `30`, `0.1` | Seconds per non-driving step; driving time = quoted ETA × scale. |
+| `CALLER_KEY_SECRET` | `TWILIO_AUTH_TOKEN` | Secret for keyed hashes of caller numbers (rate limits, returning callers). Set it so rotating the Twilio token does not change them. |
+| `ALEMBIC_DATABASE_URL` | unset | Optional: run migrations against a different database than `DATABASE_URL`. |
+| `TEST_DATABASE_URL` | `postgresql+asyncpg://…/rescue_test` | Database used by the test suite; created and migrated automatically. |
 | `DEMO_MODE` | `true` | The agent discloses that providers, prices and dispatch are simulated. |
 | `ENABLE_SMS` | `false` | Turn on only when your Twilio number can send SMS and regional rules are met (for example A2P 10DLC registration in the US). |
 | `ENABLE_HUMAN_HANDOFF`, `HUMAN_HANDOFF_NUMBER` | You choose | The number calls are transferred to. Required when handoff is enabled. |
+| `ENABLE_OUTBOUND_CALLS`, `OUTBOUND_CALL_ALLOWLIST` | `false`, empty | Outbound trigger: the system rings an allowlisted phone and connects it to the agent (`python -m scripts.call_me +91…`). For callers who cannot dial the Twilio number, such as an international call. Only listed numbers (comma-separated E.164) can be rung. On a Twilio trial they must also be verified, and the destination country must be allowed under Voice Geographic Permissions. |
 | `MAX_CALL_DURATION_SECONDS` | `600` | Hard limit per call (30 to 3600). It also limits cost. |
+| `CALL_WRAP_UP_SECONDS` | `45` | The agent is asked to summarise and say goodbye this long before the time limit. |
+| `INACTIVITY_PROMPT_SECONDS`, `INACTIVITY_MAX_PROMPTS` | `12`, `2` | When neither side speaks for this long the agent checks in; after this many check-ins it says goodbye and the call ends. |
 | `SESSION_TTL_SECONDS` | `3600` | How long Redis keeps call session state. |
+| `MAX_CALLS_PER_DAY`, `MAX_SMS_PER_DAY` | `200`, `50` | Daily cost budgets (UTC days). Later callers hear "lines busy"; later texts are logged as failed (`daily_limit`). `0` = no limit. |
+| `DATA_RETENTION_DAYS` | `30` | Transcripts and personal details from older calls are removed daily. `0` keeps everything (development only). |
+| `OPERATOR_AUTH_FAILURE_LIMIT`, `OPERATOR_AUTH_FAILURE_WINDOW_SECONDS` | `20`, `600` | Wrong dashboard tokens allowed per client address and window before 429. |
+| `SLOW_QUERY_MS` | `250` | Database statements slower than this are logged (SQL text only). |
 | `NEXT_PUBLIC_API_BASE_URL` | Backend URL as seen by the browser | Inlined into the JavaScript bundle **at build time**. Never put secrets here. |
 
+> Use `127.0.0.1`, not `localhost`, in `DATABASE_URL` and `REDIS_URL`. On Windows `localhost` resolves to IPv6 `::1` first; Docker publishes these ports on IPv4 only, so every new connection waits about 2 seconds before falling back (measured: 2064 ms vs 12 ms).
+>
 > The default ports 55432 and 56379 avoid clashes with other PostgreSQL and Redis installs on the same machine. Both are published on `127.0.0.1` only, so they are never reachable from the network.
 
 ## 3. Generate a dashboard token
@@ -126,7 +154,7 @@ cd backend
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
-uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers --forwarded-allow-ips '*'
 ```
 
 Backend, Linux/macOS:
@@ -136,7 +164,7 @@ cd backend
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers
+uvicorn app.main:create_app --factory --reload --port 8000 --proxy-headers --forwarded-allow-ips '*'
 ```
 
 If the Docker backend container is running, stop it first (`docker compose stop backend`), because both use port 8000.
@@ -148,6 +176,33 @@ cd frontend
 npm install
 npm run dev
 ```
+
+### Database migrations
+
+The Docker backend applies migrations at start-up. When running the backend locally, apply them yourself (with the virtual environment active):
+
+```bash
+cd backend
+alembic upgrade head      # create or update the schema
+alembic current           # show the applied revision
+```
+
+The simulated providers (`DEMO_PROVIDER_COUNT`) are generated and stored the first time the backend starts with an empty provider table.
+
+### Redis
+
+Redis needs no setup: the backend creates its keys on demand. To look inside: `docker compose exec redis redis-cli` (database 0; tests use 15).
+
+### Configure Twilio
+
+In the Twilio Console → **Phone Numbers → Manage → Active numbers →** your number → **Voice configuration**:
+
+| Setting | Value |
+|---|---|
+| A call comes in | Webhook, `{PUBLIC_BASE_URL}/voice/incoming`, HTTP POST |
+| Call status changes | `{PUBLIC_BASE_URL}/voice/status`, HTTP POST |
+
+The Media Streams URL is not set in Twilio: the backend returns `wss://…/ws/media` in its TwiML. Each time the tunnel URL changes, update both the webhook and `PUBLIC_BASE_URL`, and restart the backend.
 
 ## 6. Verify
 

@@ -1,0 +1,2 @@
+Alembic migrations. Apply: `alembic upgrade head` (uses DATABASE_URL). New revision after model changes:
+`alembic revision --autogenerate -m "what changed"`, then review the generated file before committing.

@@ -30,6 +30,6 @@ Thumbs.db
 backend/tests/evaluation/results/
 *.zip
 
-# Phase 2 generated audio
-phases/phase_02_gemini_live/test_audio/
-phases/phase_02_gemini_live/output/
+# Generated test audio and recorded agent audio (all phases)
+phases/*/test_audio/
+phases/*/output/
