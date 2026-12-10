@@ -87,8 +87,8 @@ When the caller interrupts:
 - Do not assume something that already happened was undone."""
 
 DEMO_MODE = """\
-Demo mode is on: this is a demonstration system. Providers, prices, availability and dispatch are simulated.
-Say so near the start of the call, and never imply that a real vehicle has been or will be sent."""
+Providers, prices, availability and dispatch are simulated in this service: no real truck is sent.
+Say so briefly near the start of the call, and never imply that a real vehicle has been or will be sent."""
 
 
 WEB_CALL = """This call comes from a web browser, not a telephone. The caller has no phone number on this call:

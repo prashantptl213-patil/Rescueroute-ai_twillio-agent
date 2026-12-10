@@ -174,9 +174,9 @@ async def resolve_location(args: ResolveLocationArgs, ctx: ToolContext) -> dict[
         if candidates:
             return {
                 "status": "outside_service_area",
-                "instruction": "The place found is outside the demonstration service area "
+                "instruction": "The place found is outside the service area "
                 f"({ctx.settings.demo_region_name} and about {round(limit)} km around it). Check with the caller "
-                "that you understood the place correctly; if it is right, explain that this demo cannot send help "
+                "that you understood the place correctly; if it is right, explain that RescueRoute cannot send help "
                 "there.",
             }
         return {
@@ -782,7 +782,7 @@ async def check_shared_location(args: NoArgs, ctx: ToolContext) -> dict[str, Any
     if distance > ctx.settings.service_area_km:
         return {
             "status": "outside_service_area",
-            "instruction": "The shared position is outside the demonstration service area. Explain that this demo "
+            "instruction": "The shared position is outside the service area. Explain that RescueRoute "
             "cannot send help there.",
         }
     try:

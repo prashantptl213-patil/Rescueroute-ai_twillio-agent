@@ -121,7 +121,7 @@ export function WebCallPanel() {
                 className={inputStyles}
                 value={accessCode}
                 onChange={(e) => setAccessCode(e.target.value)}
-                placeholder="Enter the demo access code"
+                placeholder="Enter the access code"
                 autoComplete="off"
               />
             </div>
@@ -209,7 +209,7 @@ export function WebCallPanel() {
                   ))}
                 </ul>
                 <p className="text-xs text-ink-400">
-                  Describe a place in or around {config?.demo_region ?? "the demo region"}. Providers and prices are simulated.
+                  Describe a place in or around {config?.demo_region ?? "the service area"}. Providers and prices are simulated.
                 </p>
               </div>
             ) : (

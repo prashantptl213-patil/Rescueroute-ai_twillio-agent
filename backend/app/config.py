@@ -62,6 +62,19 @@ class Settings(BaseSettings):
     gemini_vad_silence_ms: int | None = Field(default=None, ge=100, le=3000)
     gemini_vad_end_sensitivity: Literal["high", "low"] | None = None
 
+    # --- AI features (operator copilot and call reviews) ------------------------
+    # Which model provider powers the text AI features. "auto" picks Claude when ANTHROPIC_API_KEY is set,
+    # otherwise Gemini when GOOGLE_API_KEY is set. The live voice agent always uses Gemini Live.
+    ai_provider: Literal["auto", "claude", "gemini", "off"] = "auto"
+    anthropic_api_key: SecretStr | None = None
+    claude_model: str = "claude-opus-5-5"
+    gemini_text_model: str = "gemini-3.8-flash"
+    # After each call, an LLM writes a summary and scores sentiment and agent quality.
+    enable_call_review: bool = True
+    # A chat assistant in the dashboard that reads operations data and proposes changes for approval.
+    enable_copilot: bool = True
+    copilot_max_steps: int = Field(default=8, ge=1, le=20)
+
     # --- Twilio ------------------------------------------------------------
     twilio_account_sid: str | None = None
     twilio_auth_token: SecretStr | None = None
@@ -92,7 +105,7 @@ class Settings(BaseSettings):
     # ISO 3166-1 alpha-2 codes, comma-separated; limits geocoding results to these countries.
     geocoding_country_codes: str = "us"
 
-    # --- Demonstration region and agent tools --------------------------------
+    # --- Service area (simulated providers) and agent tools -------------------
     demo_region_name: str = "Springfield, Massachusetts"
     demo_region_lat: float = Field(default=42.1015, ge=-90, le=90)
     demo_region_lon: float = Field(default=-72.5898, ge=-180, le=180)
@@ -177,6 +190,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "google_api_key",
+        "anthropic_api_key",
         "twilio_account_sid",
         "twilio_auth_token",
         "twilio_phone_number",
@@ -337,6 +351,19 @@ class Settings(BaseSettings):
         }
         return [name for name, value in required[feature] if not value]
 
+    @property
+    def text_ai_provider(self) -> Literal["claude", "gemini"] | None:
+        """The provider behind the copilot and call reviews, or None when none is configured."""
+        if self.ai_provider == "off":
+            return None
+        if self.ai_provider == "claude":
+            return "claude" if self.anthropic_api_key else None
+        if self.ai_provider == "gemini":
+            return "gemini" if self.google_api_key else None
+        if self.anthropic_api_key:
+            return "claude"
+        return "gemini" if self.google_api_key else None
+
     def feature_report(self) -> dict[str, dict[str, object]]:
         """Which features are configured. Lists missing variable names only."""
         report: dict[str, dict[str, object]] = {}
@@ -344,6 +371,12 @@ class Settings(BaseSettings):
             missing = self.missing_for(feature)  # type: ignore[arg-type]
             enabled = self.enable_sms if feature == "sms" else True
             report[feature] = {"enabled": enabled, "configured": not missing, "missing": missing}
+        provider = self.text_ai_provider
+        report["ai"] = {
+            "enabled": self.ai_provider != "off" and (self.enable_copilot or self.enable_call_review),
+            "configured": provider is not None,
+            "missing": [] if provider else ["ANTHROPIC_API_KEY or GOOGLE_API_KEY"],
+        }
         return report
 
 

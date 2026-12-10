@@ -44,8 +44,13 @@ python -m scripts.check_env   # prints variable names only, never values
 | `APP_HOST`, `APP_PORT` | You choose | `0.0.0.0:8000` by default. |
 | `LOG_LEVEL` | You choose | `DEBUG`, `INFO`, `WARNING`, `ERROR`. Development prints readable lines; other environments print JSON. |
 | `GOOGLE_API_KEY` | [Google AI Studio → Get API key](https://aistudio.google.com/apikey) | Server-side only. Never put it in a `NEXT_PUBLIC_` variable. |
-| `GEMINI_LIVE_MODEL` | [Gemini models page](https://aistudio.google.com/docs/models) | Default `gemini-4-live` (checked 2026-12-08: the stable Live model with native audio, recommended by Google over `gemini-3.8-live`). Model IDs change; check the page before a demo. |
+| `GEMINI_LIVE_MODEL` | [Gemini models page](https://aistudio.google.com/docs/models) | Default `gemini-4-live` (checked 2026-12-08: the stable Live model with native audio, recommended by Google over `gemini-3.8-live`). Model IDs change; check the page before going live. |
 | `GEMINI_VOICE` | [Live API capabilities](https://aistudio.google.com/docs/live-api/capabilities) | Default `Kore`. List all voices with `client.voices.list(type_=["prebuilt"])`. |
+| `AI_PROVIDER` | You choose | Model for the copilot and call reviews: `auto` (default: Claude when `ANTHROPIC_API_KEY` is set, otherwise Gemini), `claude`, `gemini` or `off`. Voice calls always use Gemini Live. |
+| `ANTHROPIC_API_KEY` | [Claude Console](https://platform.claude.com) → API keys | Optional. Server-side only. |
+| `CLAUDE_MODEL`, `GEMINI_TEXT_MODEL` | You choose | Defaults `claude-opus-5-5` and `gemini-3.8-flash`. |
+| `ENABLE_CALL_REVIEW`, `ENABLE_COPILOT` | `true` | Turn the AI call reviews and the dashboard copilot on or off. Both need one of the two keys. |
+| `COPILOT_MAX_STEPS` | `8` | Most model turns the copilot may take for one request (1–20). |
 | `GEMINI_VAD_SILENCE_MS`, `GEMINI_VAD_END_SENSITIVITY` | You choose | Empty by default (Gemini's own voice activity detection). Measured: 500 ms with either sensitivity made the agent talk at ordinary pauses; 700 ms saved about 190 ms of latency. |
 | `TWILIO_ACCOUNT_SID` | [Twilio Console](https://console.twilio.com) home page, "Account Info" | Starts with `AC`, 34 characters. |
 | `TWILIO_AUTH_TOKEN` | Twilio Console, "Account Info" (click to reveal) | Used to verify that webhooks really come from Twilio. Treat it as a password. |
@@ -57,13 +62,13 @@ python -m scripts.check_env   # prints variable names only, never values
 | `DASHBOARD_TOKEN` | You generate it (section 3) | At least 32 characters. Protects the dashboard API. |
 | `FRONTEND_ORIGIN` | Where the dashboard runs | Allowed CORS origin. Separate several with commas. |
 | `POSTGRES_PASSWORD` | You choose | Used by `docker-compose.yml` to create the database. Change it from the default for any shared machine. |
-| `DATABASE_URL` | Matches `docker-compose.yml` | Host port **55432**. `postgresql://` URLs are switched to the `asyncpg` driver automatically. Inside Docker, Compose overrides this with the internal address. |
-| `REDIS_URL` | Matches `docker-compose.yml` | Host port **56379**. Inside Docker, Compose overrides it. |
-| `GEOCODING_BASE_URL` | Default public Nominatim | Respect the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second, a real User-Agent, results cached. Use a hosted or self-hosted provider for anything beyond a demo. |
-| `ROUTING_BASE_URL` | Default public OSRM demo server | For demos only; it has no uptime guarantee. |
+| `DATABASE_URL` | Matches `docker-compose.yml` | Host port **55432** (change with `POSTGRES_HOST_PORT`). `postgresql://` URLs are switched to the `asyncpg` driver automatically. Inside Docker, Compose overrides this with the internal address. |
+| `REDIS_URL` | Matches `docker-compose.yml` | Host port **56379** (change with `REDIS_HOST_PORT`; Windows sometimes reserves this port range, see `netsh interface ipv4 show excludedportrange protocol=tcp`). Inside Docker, Compose overrides it. |
+| `GEOCODING_BASE_URL` | Default public Nominatim | Respect the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/): at most 1 request per second, a real User-Agent, results cached. Use a hosted or self-hosted provider for production traffic. |
+| `ROUTING_BASE_URL` | Default public OSRM server | Fine for testing; it has no uptime guarantee. |
 | `GEOCODING_USER_AGENT` | You choose | Identifies the app to the geocoder. |
 | `GEOCODING_COUNTRY_CODES` | `us` | Comma-separated ISO country codes that geocoding results are limited to. |
-| `DEMO_REGION_NAME`, `DEMO_REGION_LAT`, `DEMO_REGION_LON`, `DEMO_REGION_RADIUS_KM`, `DEMO_REGION_TIMEZONE` | Springfield, MA | Centre, radius and time zone of the simulated provider network. Pick the area your demo callers describe. |
+| `DEMO_REGION_NAME`, `DEMO_REGION_LAT`, `DEMO_REGION_LON`, `DEMO_REGION_RADIUS_KM`, `DEMO_REGION_TIMEZONE` | Springfield, MA | Centre, radius and time zone of the simulated provider network. Pick the area your callers describe. |
 | `DEMO_PROVIDER_COUNT` | `120` | Number of synthetic providers (all labelled simulated). |
 | `CURRENCY` | `USD` | ISO 4217 code used in quotes. |
 | `EMERGENCY_NUMBER` | `911` | The number the agent tells callers to dial in an emergency. It never dials it. |

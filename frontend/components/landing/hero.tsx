@@ -40,7 +40,7 @@ export function Hero() {
             className="mt-10 flex animate-fade-up flex-col items-center justify-center gap-3 sm:flex-row"
             style={{ animationDelay: "240ms" }}
           >
-            <Link href="#demo" className={`${buttonStyles.primary} px-7 py-3 text-base`}>
+            <Link href="#try" className={`${buttonStyles.primary} px-7 py-3 text-base`}>
               Talk to the agent <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
             <Link href="/dashboard" className={`${buttonStyles.secondary} px-7 py-3 text-base`}>

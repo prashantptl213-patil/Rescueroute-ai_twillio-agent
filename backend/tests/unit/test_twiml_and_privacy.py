@@ -13,12 +13,12 @@ from app.voice.twiml import failure_twiml, greeting_twiml
 from tests.twilio_helpers import new_call_sid, status_params, voice_params
 
 
-def test_greeting_twiml_discloses_ai_demo_and_safety_then_hangs_up() -> None:
+def test_greeting_twiml_discloses_ai_simulation_and_safety_then_hangs_up() -> None:
     root = ET.fromstring(str(greeting_twiml()))  # noqa: S314 - parsing our own output
     assert root.tag == "Response"
     says = " ".join(el.text or "" for el in root.iter("Say"))
     assert "A.I." in says
-    assert "demonstration" in says
+    assert "simulated" in says
     assert "no real vehicle" in says
     assert "emergency" in says
     assert list(root)[-1].tag == "Hangup"

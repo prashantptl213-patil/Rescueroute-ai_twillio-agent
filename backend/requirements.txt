@@ -26,6 +26,7 @@ httpx==0.29.0
 # Voice infrastructure
 twilio==9.14.0
 google-genai==3.8.0
+anthropic==2.18.0
 numpy==2.5.5
 soxr==1.2.0
 

@@ -12,6 +12,7 @@ const EVENT_LABELS: Record<string, string> = {
   "call.tool": "Tool",
   "call.handoff": "Handoff",
   "call.ended": "Call ended",
+  "call.reviewed": "AI review ready",
   "location.shared": "Location shared",
   "booking.created": "Booking created",
   "booking.status": "Booking status",

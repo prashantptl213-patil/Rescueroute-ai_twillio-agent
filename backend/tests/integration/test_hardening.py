@@ -134,6 +134,12 @@ async def test_retention_removes_personal_data_from_old_calls_only(db: Database)
         old_call.started_at = long_ago
         for call in (old_call, new_call):
             session.add(m.CallTranscript(call_id=call.id, seq=0, role="caller", text="my plate is ABC123"))
+            session.add(
+                m.CallReview(
+                    call_id=call.id, provider="fake", model="fake-model", summary="Red Ford, exit 5", outcome="booked",
+                    sentiment="neutral", quality_score=80, details={},
+                )
+            )  # fmt: skip
         await session.execute(
             update(m.ServiceRequest)
             .where(m.ServiceRequest.call_id == old_call.id)
@@ -151,6 +157,7 @@ async def test_retention_removes_personal_data_from_old_calls_only(db: Database)
     finally:
         await redis.aclose()
     assert counts["transcripts"] >= 1 and counts["service_requests"] >= 1 and counts["handoff_summaries"] >= 1
+    assert counts["call_reviews"] >= 1
 
     async with db.sessionmaker() as session:
 
@@ -170,6 +177,12 @@ async def test_retention_removes_personal_data_from_old_calls_only(db: Database)
             ).all()
         }
         assert transcripts == {new.id: 1}
+        reviewed = set(
+            (
+                await session.scalars(select(m.CallReview.call_id).where(m.CallReview.call_id.in_([old.id, new.id])))
+            ).all()
+        )
+        assert reviewed == {new.id}
         assert old.caller_key is None and new.caller_key == "n" * 64
         request = await session.scalar(select(m.ServiceRequest).where(m.ServiceRequest.call_id == old.id))
         assert request is not None
