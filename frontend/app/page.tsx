@@ -1,6 +1,6 @@
 import { Hero } from "@/components/landing/hero";
 import { Results } from "@/components/landing/results";
-import { Architecture, DemoSection, Engineering, HowItWorks, TechStack } from "@/components/landing/sections";
+import { Architecture, TryItSection, Engineering, HowItWorks, TechStack } from "@/components/landing/sections";
 import { SiteFooter, SiteHeader } from "@/components/landing/site-header";
 
 export default function HomePage() {
@@ -9,7 +9,7 @@ export default function HomePage() {
       <SiteHeader />
       <main className="flex-1">
         <Hero />
-        <DemoSection />
+        <TryItSection />
         <HowItWorks />
         <Engineering />
         <Architecture />

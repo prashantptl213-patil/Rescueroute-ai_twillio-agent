@@ -101,6 +101,15 @@ export function useOperations() {
     [openBooking, refresh, token],
   );
 
+  /** Ask the AI to review a finished call again, then show the new review. */
+  const reviewCall = useCallback(
+    async (callSid: string) => {
+      await api(`/api/calls/${encodeURIComponent(callSid)}/review`, token, { method: "POST" });
+      await openCall(callSid);
+    },
+    [openCall, token],
+  );
+
   const connect = useCallback(async (candidate: string) => {
     const value = candidate.trim();
     if (!value) throw new Error("Enter the DASHBOARD_TOKEN from your .env file.");
@@ -233,6 +242,8 @@ export function useOperations() {
     openCall,
     openBooking,
     changeBookingStatus,
+    reviewCall,
+    refresh: () => refresh(token),
   };
 }
 

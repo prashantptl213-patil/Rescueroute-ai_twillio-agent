@@ -1,14 +1,14 @@
-# Demo guide
+# Walkthrough
 
-How to show RescueRoute AI to someone in five minutes, from a browser or by phone.
+What to say and try with RescueRoute AI, from a browser or by phone, and what to look at in the dashboard.
 
 > Providers, prices, availability and dispatch are **simulated**. No real vehicle is sent and no payment is taken. The agent says so on every call.
 
 ## 1. Talk to the agent in the browser (no phone needed)
 
 1. Start the stack (`./scripts/start.ps1` or `./scripts/start.sh`) and open http://localhost:3000.
-2. In **Live demo**, press **Start a call** and allow the microphone. Headphones work best: they keep the agent's voice out of your microphone.
-3. The demo region is **Springfield, Massachusetts** (about 40 km around it), so describe a place there. A complete booking:
+2. In **Try it**, press **Start a call** and allow the microphone. Headphones work best: they keep the agent's voice out of your microphone.
+3. The service area is **Springfield, Massachusetts** (about 40 km around it), so describe a place there. A complete booking:
    - "My car won't start, I think the battery is dead."
    - "Yes, I'm safe, I'm in a parking lot."
    - "A grey Honda Civic."
@@ -34,6 +34,8 @@ Open http://localhost:3000/dashboard and sign in with `DASHBOARD_TOKEN` from `.e
 
 - **Overview / Calls:** the call appears live, with transcript, tool calls and workflow stage.
 - **Bookings / Live map:** the booking, the assigned provider and the breakdown on the map; the simulated dispatch moves it through *Assigned → En route → Arrived → In progress → Completed*.
+- **Calls → AI call review:** a minute after the call ends, the AI review appears: summary, outcome, caller sentiment, a quality score and six script checks (safety first, location confirmed, explicit consent and so on).
+- **AI Copilot:** ask "Which bookings are still waiting for a truck?" or "Assign RR-… and mark it en route". It looks things up with its tools and shows each step; any booking change appears as an approval card and runs only when you press **Approve**.
 - **Analytics:** response latency (median and p95), barge-in time, tool success rates and booking outcomes, all measured from real calls.
 
 ## 4. By phone

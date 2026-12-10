@@ -14,6 +14,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.review import load_review
 from app.api.auth import Operator
 from app.config import Settings
 from app.database import models as m
@@ -114,6 +115,7 @@ async def get_call(
         return {
             **_call_view(call),
             "transcript": [{"role": item.role, "text": item.text, "at": _iso(item.spoken_at)} for item in transcripts],
+            "review": await load_review(session, call.id),
         }
 
     lifecycle = CallLifecycleStore(
@@ -139,6 +141,7 @@ async def get_call(
             {"role": item.get("role"), "text": item.get("text"), "at": _unix_iso(str(item.get("ts", "")))}
             for item in transcript
         ],
+        "review": None,
     }
 
 
@@ -316,6 +319,12 @@ async def analytics(
         "notifications": {"by_status": await counts(m.Notification.status)},
         "handoffs": int(handoffs or 0),
         "voice": await _voice_metrics(session),
+        "reviews": {
+            "reviewed": int(await session.scalar(select(func.count()).select_from(m.CallReview)) or 0),
+            "average_quality": _round(await session.scalar(select(func.avg(m.CallReview.quality_score)))),
+            "by_sentiment": await counts(m.CallReview.sentiment),
+            "by_outcome": await counts(m.CallReview.outcome),
+        },
         "tools": await _tool_metrics(session),
         "providers": {
             "total": int(await session.scalar(select(func.count()).select_from(m.Provider)) or 0),
@@ -329,6 +338,10 @@ async def analytics(
             ),
         },
     }
+
+
+def _round(value: object) -> float | None:
+    return round(float(value), 1) if value is not None else None  # type: ignore[arg-type]
 
 
 def _mean(values: list[float]) -> float | None:

@@ -27,6 +27,7 @@ flowchart LR
     redis -- "pub/sub + stream" --> sse["GET /api/events (SSE)"]
     sse --> dash[Next.js dashboard]
     dash -- "Bearer token REST" --> api
+    api <-- "copilot, call reviews" --> llm[Claude or Gemini text model]
 ```
 
 ## A call, step by step
@@ -53,7 +54,8 @@ flowchart LR
 | Storage | `backend/app/database/`, `backend/migrations/` | SQLAlchemy models, repositories, Alembic migrations |
 | Events | `backend/app/events/` | Redis pub/sub plus a capped stream for SSE catch-up |
 | Operator API | `backend/app/api/` | Bearer-token REST, SSE, health |
-| Dashboard | `frontend/` | Next.js: live calls, bookings, map, notifications, handoffs, providers, analytics |
+| AI | `backend/app/ai/` | Provider layer (Claude or Gemini), operator copilot agent loop, post-call reviews |
+| Dashboard | `frontend/` | Next.js: live calls, bookings, map, notifications, handoffs, providers, analytics, AI copilot |
 
 ## Design decisions
 
@@ -61,4 +63,6 @@ flowchart LR
 - **The server, not the model, enforces the rules.** The model chooses tools, but the tool runner refuses out-of-order or unconfirmed actions, so a prompt injection cannot create an unauthorised booking.
 - **Server-Sent Events for the dashboard** instead of a WebSocket: one-way updates, automatic reconnection, and catch-up through `Last-Event-ID` from a Redis stream.
 - **Simulated providers.** Providers, prices, availability and dispatch are synthetic and labelled `simulated` in the database, the API and the agent's speech.
+- **A copilot with a human in the loop.** The copilot is an agent loop over the Messages API (Claude) or `generate_content` (Gemini) with seven tools. Read tools run at once; the one write tool (`update_booking_status`) is validated against the booking lifecycle first, then paused until the operator approves it in the dashboard. Tool results, including caller transcripts, are treated as data, and nothing changes without approval even if a transcript contains instructions.
+- **Structured call reviews.** After each call is archived, a background task asks the model for a JSON review against a strict schema (summary, outcome, sentiment, quality score, six script checks, issues, follow-up). The result is validated again on the server before it is stored, and a `call.reviewed` event updates the dashboard.
 - **Privacy.** Caller numbers are masked for display and stored as keyed hashes for rate limits; logs never contain phone numbers or secrets; transcripts are deleted after `DATA_RETENTION_DAYS`.

@@ -9,6 +9,8 @@ import type { LivenessResponse, ReadinessResponse } from "@/types/health";
 
 const POLL_MS = 5000;
 
+const FEATURE_LABELS: Record<string, string> = { ai: "AI copilot & call reviews" };
+
 type State =
   | { kind: "loading" }
   | { kind: "unreachable"; message: string }
@@ -69,7 +71,7 @@ export function SystemPanel() {
       >
         <p className="px-5 pt-4 text-sm text-ink-400">
           {live.service} v{live.version} · {live.environment}
-          {live.demo_mode && " · demo mode (simulated providers)"}
+          {live.demo_mode && " · simulated providers"}
         </p>
         <ul className="divide-y divide-shade/10 px-5 py-2 text-sm">
           {Object.entries(ready.checks).map(([name, check]) => (
@@ -89,7 +91,7 @@ export function SystemPanel() {
         <ul className="divide-y divide-shade/10 px-5 py-2 text-sm">
           {Object.entries(ready.features).map(([name, feature]) => (
             <li key={name} className="flex items-center justify-between gap-4 py-3">
-              <span className="capitalize text-ink-200">{name}</span>
+              <span className="capitalize text-ink-200">{FEATURE_LABELS[name] ?? name}</span>
               {!feature.enabled ? (
                 <Badge>Disabled</Badge>
               ) : feature.configured ? (

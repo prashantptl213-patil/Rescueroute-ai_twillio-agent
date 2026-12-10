@@ -45,3 +45,6 @@ async def archive_finished_call(
             stage=state.stage.value if state else None,
             booking_reference=state.booking_reference if state else None,
         )
+    reviewer = getattr(app_state, "call_reviewer", None)
+    if reviewer is not None:
+        reviewer.schedule(call_sid)  # in the background: the caller is never kept waiting for the review

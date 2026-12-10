@@ -209,6 +209,31 @@ class CallTranscript(TimestampMixin, Base):
     call: Mapped[Call] = relationship(back_populates="transcripts")
 
 
+REVIEW_OUTCOMES = ("booked", "not_booked", "cancelled", "status_inquiry", "emergency", "handoff", "abandoned", "failed")
+REVIEW_SENTIMENTS = ("positive", "neutral", "frustrated", "distressed")
+
+
+class CallReview(UpdatedMixin, Base):
+    """An LLM's review of one finished call: summary, caller sentiment and agent quality."""
+
+    __tablename__ = "call_reviews"
+    __table_args__ = (
+        CheckConstraint(_in("outcome", REVIEW_OUTCOMES), name="outcome"),
+        CheckConstraint(_in("sentiment", REVIEW_SENTIMENTS), name="sentiment"),
+        CheckConstraint("quality_score BETWEEN 0 AND 100", name="quality_score"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid()
+    call_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("calls.id", ondelete="CASCADE"), unique=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(64))
+    summary: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(24))
+    sentiment: Mapped[str] = mapped_column(String(16))
+    quality_score: Mapped[int] = mapped_column(SmallInteger)
+    details: Mapped[dict[str, Any]] = mapped_column(JsonType)
+
+
 # --------------------------------------------------------------------------- 7-10. requests, quotes, bookings
 
 

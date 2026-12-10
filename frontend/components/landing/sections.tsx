@@ -28,11 +28,11 @@ function SectionHeading({ eyebrow, title, children }: { eyebrow: string; title: 
   );
 }
 
-export function DemoSection() {
+export function TryItSection() {
   return (
-    <section id="demo" className="relative scroll-mt-20 px-5 py-20 sm:px-8">
+    <section id="try" className="relative scroll-mt-20 px-5 py-20 sm:px-8">
       <div className="mx-auto max-w-7xl">
-        <SectionHeading eyebrow="Live demo" title="Call it from your browser">
+        <SectionHeading eyebrow="Try it" title="Call it from your browser">
           Press start, allow the microphone and describe a breakdown. You talk to the same agent that answers the phone
           line — same model, same tools, same safety rules — and watch it work in real time.
         </SectionHeading>

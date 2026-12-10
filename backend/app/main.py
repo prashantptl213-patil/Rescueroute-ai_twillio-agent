@@ -13,6 +13,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.copilot import Copilot, CopilotTools
+from app.ai.provider import LLMProvider, build_provider
+from app.ai.review import CallReviewer
 from app.api.router import api_router
 from app.config import Settings, get_settings
 from app.database.connection import Database
@@ -56,6 +59,7 @@ def create_app(
     geocoder: Geocoder | None = None,
     router: Router | None = None,
     enable_tools: bool = True,
+    ai_provider: LLMProvider | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, json_output=settings.app_env != "development")
@@ -82,6 +86,22 @@ def create_app(
             else DispatchService(PgBookingStore(app.state.database.sessionmaker), app.state.events)
         )
         app.state.notifications = app.state.tools.services.notifications if app.state.tools is not None else None
+        # Text AI (copilot and call reviews): Claude or Gemini, whichever is configured; off without a key.
+        app.state.ai_provider = ai_provider if ai_provider is not None else build_provider(settings)
+        app.state.call_reviewer = (
+            CallReviewer(app.state.ai_provider, app.state.database.sessionmaker, app.state.events)
+            if app.state.ai_provider is not None and settings.enable_call_review
+            else None
+        )
+        app.state.copilot = (
+            Copilot(
+                app.state.ai_provider,
+                CopilotTools(app.state.database.sessionmaker, app.state.dispatch),
+                max_steps=settings.copilot_max_steps,
+            )
+            if app.state.ai_provider is not None and settings.enable_copilot
+            else None
+        )
         app.state.dispatch_simulator = None
         if settings.dispatch_simulation:
             app.state.dispatch_simulator = DispatchSimulator(
@@ -101,6 +121,7 @@ def create_app(
             version=settings.app_version,
             demo_mode=settings.demo_mode,
             gemini_model=settings.gemini_live_model,
+            ai_provider=app.state.ai_provider.name if app.state.ai_provider else None,
             features={k: v["configured"] for k, v in settings.feature_report().items()},
         )
         try:
@@ -114,6 +135,8 @@ def create_app(
                 await app.state.retention.aclose()
             if app.state.pending_archives:  # let finished calls reach PostgreSQL first
                 await asyncio.wait(app.state.pending_archives, timeout=15)
+            if app.state.call_reviewer is not None:
+                await app.state.call_reviewer.aclose()
             if app.state.tools is not None:
                 await app.state.tools.aclose()
             await app.state.redis.aclose()

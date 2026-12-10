@@ -15,7 +15,24 @@ export type Call = {
   active: boolean;
 };
 export type TranscriptEntry = { role: string; text: string; at: string | null };
-export type CallDetail = Call & { transcript: TranscriptEntry[] };
+export type CheckResult = "yes" | "no" | "not_applicable";
+
+export type CallReview = {
+  summary: string;
+  outcome: string;
+  sentiment: "positive" | "neutral" | "frustrated" | "distressed";
+  quality_score: number;
+  caller_need: string | null;
+  sentiment_reason: string | null;
+  checks: Record<string, CheckResult>;
+  issues: string[];
+  follow_up: string | null;
+  provider: string;
+  model: string;
+  reviewed_at: string | null;
+};
+
+export type CallDetail = Call & { transcript: TranscriptEntry[]; review: CallReview | null };
 
 export type Booking = {
   reference: string;
@@ -98,6 +115,7 @@ export type Analytics = {
     interruption_clear_ms: number | null;
     gemini_connect_ms: number | null;
   };
+  reviews: { reviewed: number; average_quality: number | null; by_sentiment: Counts; by_outcome: Counts };
   tools: { tool: string; calls: number; failures: number; average_ms: number }[];
   providers: { total: number; available: number };
 };
@@ -105,3 +123,28 @@ export type Analytics = {
 export type DashboardEvent = { type: string; ts: number; [key: string]: unknown };
 
 export type ConnectionState = "disconnected" | "connecting" | "live" | "reconnecting";
+
+export type AIStatus = {
+  provider: string | null;
+  model: string | null;
+  copilot: boolean;
+  call_review: boolean;
+  setting: string;
+};
+
+export type CopilotStep = {
+  tool: string;
+  input: Record<string, unknown>;
+  status: "ok" | "error" | "approved" | "rejected" | "awaiting_approval";
+  summary: string;
+};
+
+export type CopilotResponse = {
+  conversation_id: string;
+  reply: string;
+  error: string | null;
+  steps: CopilotStep[];
+  pending_action: { id: string; tool: string; input: Record<string, unknown>; description: string } | null;
+  provider: string;
+  model: string;
+};

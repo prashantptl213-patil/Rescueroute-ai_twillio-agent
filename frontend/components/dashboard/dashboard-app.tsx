@@ -12,6 +12,7 @@ import {
   MessageSquare,
   PhoneCall,
   Server,
+  Sparkles,
   Truck,
   X,
   type LucideIcon,
@@ -23,6 +24,7 @@ import { BrandMark } from "@/components/landing/brand";
 import { AnalyticsPanel } from "@/components/dashboard/panels/analytics";
 import { BookingsPanel } from "@/components/dashboard/panels/bookings";
 import { CallsPanel } from "@/components/dashboard/panels/calls";
+import { CopilotPanel } from "@/components/dashboard/panels/copilot";
 import { MapPanel, ProvidersPanel } from "@/components/dashboard/panels/fleet";
 import { MessagesPanel } from "@/components/dashboard/panels/messages";
 import { OverviewPanel } from "@/components/dashboard/panels/overview";
@@ -34,10 +36,11 @@ import { API_BASE_URL } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { ConnectionState } from "@/types/operations";
 
-type Section = "overview" | "calls" | "bookings" | "map" | "providers" | "messages" | "analytics" | "system";
+type Section = "overview" | "copilot" | "calls" | "bookings" | "map" | "providers" | "messages" | "analytics" | "system";
 
 const SECTIONS: { key: Section; label: string; icon: LucideIcon }[] = [
   { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "copilot", label: "AI Copilot", icon: Sparkles },
   { key: "calls", label: "Calls", icon: PhoneCall },
   { key: "bookings", label: "Bookings", icon: CalendarCheck },
   { key: "map", label: "Live map", icon: MapIcon },
@@ -130,7 +133,7 @@ function SignIn({ onConnect }: { onConnect: (token: string) => Promise<void> }) 
           </button>
         </form>
         <Link href="/" className="mt-6 block text-center text-sm text-ink-400 hover:text-ink-50">
-          ← Back to the live demo
+          ← Back to the website
         </Link>
       </div>
     </div>
@@ -187,7 +190,7 @@ export function DashboardApp() {
           ))}
         </nav>
         <div className="mt-auto space-y-3 px-2">
-          <Link href="/#demo" className={cn(buttonStyles.secondary, "w-full")}>
+          <Link href="/#try" className={cn(buttonStyles.secondary, "w-full")}>
             <PhoneCall className="h-4 w-4" /> Start a test call
           </Link>
           <p className="text-[11px] leading-relaxed text-ink-400">Providers, pricing and dispatch are simulated.</p>
@@ -242,6 +245,7 @@ export function DashboardApp() {
           )}
           <div key={section} className="animate-fade-up">
             {section === "overview" && <OverviewPanel ops={ops} onOpenCall={openCall} />}
+            {section === "copilot" && <CopilotPanel ops={ops} />}
             {section === "calls" && <CallsPanel ops={ops} selected={selectedCall} onSelect={openCall} />}
             {section === "bookings" && <BookingsPanel ops={ops} selected={selectedBooking} onSelect={openBooking} />}
             {section === "map" && <MapPanel ops={ops} />}

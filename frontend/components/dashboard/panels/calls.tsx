@@ -1,5 +1,6 @@
 import { Bot, Globe, MessagesSquare, Phone, PhoneCall, User } from "lucide-react";
 
+import { CallReviewPanel } from "@/components/dashboard/panels/call-review";
 import { Badge, EmptyState, Panel, StatusBadge } from "@/components/ui/primitives";
 import type { Operations } from "@/hooks/use-operations";
 import { cn, formatDateTime, formatTime, humanize } from "@/lib/utils";
@@ -56,6 +57,8 @@ export function CallsPanel({ ops, selected, onSelect }: { ops: Operations; selec
         )}
       </Panel>
 
+      <div className="min-w-0 space-y-5">
+      {detail && <CallReviewPanel detail={detail} onRerun={ops.reviewCall} />}
       <Panel
         title="Transcript"
         icon={MessagesSquare}
@@ -97,9 +100,10 @@ export function CallsPanel({ ops, selected, onSelect }: { ops: Operations; selec
             {!detail.transcript.length && <li className="text-sm text-ink-400">No transcript available.</li>}
           </ol>
         ) : (
-          <EmptyState icon={MessagesSquare}>Select a call to read its transcript.</EmptyState>
+          <EmptyState icon={MessagesSquare}>Select a call to read its transcript and AI review.</EmptyState>
         )}
       </Panel>
+      </div>
     </div>
   );
 }

@@ -25,6 +25,7 @@ erDiagram
     calls ||--o{ tool_execution_logs : logs
     calls ||--o{ notifications : sends
     bookings ||--o{ notifications : about
+    calls ||--o| call_reviews : "is reviewed"
 ```
 
 ## Tables
@@ -42,6 +43,7 @@ erDiagram
 | `booking_status_history` | Every status change | `booking_id`, `from_status`, `to_status`, `changed_by` (`agent`, `system`, `operator:<name>`), `note` |
 | `tool_execution_logs` | Every tool call | `call_id`, `tool_name`, `status`, `duration_ms`, `workflow_stage` (arguments are not stored) |
 | `notifications` | SMS log | `channel`, `kind`, `to_masked`, `provider_message_sid`, `status`, `error_code`, `idempotency_key` (unique) |
+| `call_reviews` | AI review of a finished call (one per call) | `provider`, `model`, `summary`, `outcome`, `sentiment`, `quality_score` (0–100), `details` (JSON: caller need, script checks, issues, follow-up) |
 | `audit_logs` | Operator and system actions | `actor`, `action`, `entity_type`, `entity_id`, `details` (JSON) |
 | `operators` | Reserved for named operator accounts (the dashboard currently uses one bearer token) | `email`, `display_name`, `role` |
 
@@ -50,7 +52,7 @@ Status values are enforced with `CHECK` constraints. Booking statuses: `REQUESTE
 ## Privacy and retention
 
 - Full phone numbers are never stored: only the masked form and a keyed hash (`CALLER_KEY_SECRET`).
-- After `DATA_RETENTION_DAYS` (default 30), transcripts are deleted and old breakdown coordinates are coarsened to 2 decimal places (about 1 km). Bookings and audit entries stay, without personal details.
+- After `DATA_RETENTION_DAYS` (default 30), transcripts and AI call reviews are deleted and old breakdown coordinates are coarsened to 2 decimal places (about 1 km). Bookings and audit entries stay, without personal details.
 
 ## Redis keys
 

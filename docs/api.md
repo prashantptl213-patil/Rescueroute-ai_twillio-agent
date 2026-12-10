@@ -41,7 +41,8 @@ The backend serves an interactive OpenAPI reference at `/docs` (Swagger UI) and 
 | Method | Path | Query | Returns |
 |---|---|---|---|
 | GET | `/api/calls` | `limit` (1–200, default 50) | Recent calls: masked caller, status, stage, start/end, active flag |
-| GET | `/api/calls/{call_sid}` | | One call with transcript, tool log, service request, quotes, booking and metrics |
+| GET | `/api/calls/{call_sid}` | | One call with transcript, tool log, service request, quotes, booking, metrics and AI `review` (or `null`) |
+| POST | `/api/calls/{call_sid}/review` | | Runs the AI review again and returns it. 404 when the call is not archived or the caller never spoke; 502 when the model fails; 503 without an AI key. |
 | POST | `/api/calls/outbound` | body `{"to": "+91…"}` | Rings an allowlisted number and connects it to the agent (202 with the CallSid). 404 when `ENABLE_OUTBOUND_CALLS` is off; 403 for a number not on `OUTBOUND_CALL_ALLOWLIST`; 429 past the per-number limit; 502 if Twilio refuses. Audited. |
 | GET | `/api/bookings` | `status`, `limit` | Bookings, newest first |
 | GET | `/api/bookings/{reference}` | | One booking with status history |
@@ -49,13 +50,17 @@ The backend serves an interactive OpenAPI reference at `/docs` (Swagger UI) and 
 | GET | `/api/notifications` | `limit` | SMS log (recipient masked), delivery status, error codes |
 | GET | `/api/handoffs` | `limit` | Transfers to a human with their summaries |
 | GET | `/api/providers` | | Simulated providers with capacity and availability |
-| GET | `/api/analytics` | | Counts by status, stage and category; booking conversion; voice latency (median, p95), interruptions, Gemini connect time; per-tool success rate and duration |
+| GET | `/api/analytics` | | Counts by status, stage and category; booking conversion; voice latency (median, p95), interruptions, Gemini connect time; per-tool success rate and duration; AI reviews (count, average quality, sentiment and outcome counts) |
+| GET | `/api/ai/status` | | Which text model is configured and whether the copilot and call reviews are on |
+| POST | `/api/copilot/messages` | body `{"conversation_id": null, "message": "..."}` | Sends a message to the copilot. Returns `reply`, the `steps` (tools) it ran, an `error` if the model failed, and `pending_action` when it proposes a change. 409 while a change awaits a decision; 503 without an AI key. |
+| POST | `/api/copilot/actions/{action_id}` | body `{"conversation_id": "...", "approve": true}` | Approves or rejects the proposed change; the copilot then continues. Approved changes are audited as `copilot:dashboard`. 404 for an unknown conversation or action. |
+| DELETE | `/api/copilot/conversations/{id}` | | Forgets a conversation (204). Conversations are kept in memory for 30 minutes. |
 | GET | `/api/map` | | Open breakdowns (positions rounded to 3 decimals, about 100 m) and assigned providers |
 | GET | `/api/events` | header `Last-Event-ID` (optional) | Server-Sent Events. Each event has an `id` (Redis stream ID) so a reconnecting client receives what it missed. Keep-alive comment every 15 s; `retry: 2000`. |
 
 Booking status values: `REQUESTED`, `QUOTED`, `CONFIRMED`, `ASSIGNED`, `EN_ROUTE`, `ARRIVED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`, `FAILED`. Allowed transitions are listed in `backend/app/services/dispatch.py` (`TRANSITIONS`).
 
-Event kinds published to `/api/events` are `call.started`, `call.status`, `call.transcript`, `call.tool`, `call.handoff`, `call.ended`, `location.shared`, `booking.created`, `booking.status`, `notification.sent` and `notification.status`.
+Event kinds published to `/api/events` are `call.started`, `call.status`, `call.transcript`, `call.tool`, `call.handoff`, `call.ended`, `location.shared`, `booking.created`, `booking.status`, `notification.sent`, `notification.status` and `call.reviewed`.
 
 ### Example
 

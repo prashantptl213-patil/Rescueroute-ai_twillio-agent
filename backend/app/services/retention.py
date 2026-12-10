@@ -63,6 +63,8 @@ class RetentionService:
                 counts[name] = int(result.rowcount or 0)  # type: ignore[attr-defined]
 
             await run("transcripts", delete(m.CallTranscript).where(m.CallTranscript.call_id.in_(old_calls)))
+            # AI reviews summarise the transcript, so they go with it.
+            await run("call_reviews", delete(m.CallReview).where(m.CallReview.call_id.in_(old_calls)))
             await run(
                 "service_requests",
                 update(m.ServiceRequest)
