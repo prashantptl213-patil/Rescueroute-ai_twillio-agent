@@ -26,7 +26,9 @@ const contentSecurityPolicy = [
 const securityHeaders = [
   { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "no-referrer" },
+  // Cross-origin requests carry only the site's origin. OpenStreetMap's tile servers require a Referer and
+  // answer "Access blocked" without one, so "no-referrer" breaks the map.
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Frame-Options", value: "DENY" },
   // The microphone is allowed for this site only (browser calls); everything else stays off.
   { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(), payment=()" },

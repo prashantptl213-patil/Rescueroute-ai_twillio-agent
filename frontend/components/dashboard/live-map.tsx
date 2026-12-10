@@ -46,6 +46,9 @@ export default function LiveMap({
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        // The OSM tile usage policy requires a Referer; without one the servers return "Access blocked" tiles.
+        referrerPolicy="strict-origin-when-cross-origin"
+        maxZoom={19}
       />
       {providers
         .filter((provider) => !busy.has(provider.code))
